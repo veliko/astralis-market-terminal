@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildAspectTooltipIntel,
+  buildBodyTooltipIntel,
+} from './astroTooltipIntel';
+import {
   computeDailyAngularVelocity,
   computeEphemerisSnapshot,
   computeMeanLunarNodes,
@@ -209,5 +213,62 @@ describe('Astronomical & Ephemeris Engine Checkpoints', () => {
     }
     expect(sawVoc).toBe(true);
     expect(sawActive).toBe(true);
+  });
+
+  it('Builds institutional hover tooltip intelligence for Aspect Chords and Celestial Bodies', () => {
+    // 1. Nov 12, 2026: Jupiter conjunct South Node in Leo + Uranus trine Pluto + Stationing Venus
+    const novSnap = computeEphemerisSnapshot(new Date('2026-11-12T12:00:00Z'));
+    const jupSn = novSnap.aspects.find(
+      (a) =>
+        (a.bodyA === 'Jupiter' && a.bodyB === 'SouthNode') ||
+        (a.bodyA === 'SouthNode' && a.bodyB === 'Jupiter'),
+    );
+    expect(jupSn).toBeDefined();
+    const jupSnIntel = buildAspectTooltipIntel(jupSn!, novSnap);
+    expect(jupSnIntel.directionTone).toBe('BEARISH');
+    expect(jupSnIntel.directionBadge).toContain('VALUATION DRAIN');
+    expect(jupSnIntel.sectors.length).toBeGreaterThanOrEqual(3);
+    expect(jupSnIntel.actors.length).toBeGreaterThanOrEqual(3);
+
+    const uraPlu = novSnap.aspects.find(
+      (a) =>
+        (a.bodyA === 'Uranus' && a.bodyB === 'Pluto') ||
+        (a.bodyA === 'Pluto' && a.bodyB === 'Uranus'),
+    );
+    expect(uraPlu).toBeDefined();
+    const uraPluIntel = buildAspectTooltipIntel(uraPlu!, novSnap);
+    expect(uraPluIntel.directionTone).toBe('BULLISH');
+    expect(uraPluIntel.sectors).toContain('AI / Compute & Semis');
+
+    // Body tooltips: South Node in Leo, Stationing Venus, and all 12 bodies
+    const snIntel = buildBodyTooltipIntel(novSnap.bodies.SouthNode, novSnap);
+    expect(snIntel.directionTone).toBe('BEARISH');
+    expect(snIntel.signRegimeRead).toContain('Leo');
+    expect(snIntel.sectors.length).toBeGreaterThanOrEqual(3);
+    expect(snIntel.actors.length).toBeGreaterThanOrEqual(3);
+    expect(snIntel.topAspects.length).toBeGreaterThanOrEqual(1);
+
+    const venusIntel = buildBodyTooltipIntel(novSnap.bodies.Venus, novSnap);
+    expect(venusIntel.directionTone).toBe('VOLATILE');
+    expect(venusIntel.directionBadge).toContain('ST-D');
+
+    for (const body of novSnap.bodyList) {
+      const bIntel = buildBodyTooltipIntel(body, novSnap);
+      expect(bIntel.sectors.length).toBeGreaterThan(0);
+      expect(bIntel.actors.length).toBeGreaterThan(0);
+      expect(bIntel.archetypeRole.length).toBeGreaterThan(10);
+    }
+
+    // 2. Aug 12, 2026 Solar Eclipse in Leo: Eclipse aspect & Sun/Moon tooltip state
+    const eclipseSnap = computeEphemerisSnapshot(new Date('2026-08-12T17:46:00Z'));
+    const eclipseConj = eclipseSnap.aspects.find(
+      (a) =>
+        (a.bodyA === 'Sun' && a.bodyB === 'Moon') ||
+        (a.bodyA === 'Moon' && a.bodyB === 'Sun'),
+    );
+    expect(eclipseConj).toBeDefined();
+    const eclipseIntel = buildAspectTooltipIntel(eclipseConj!, eclipseSnap);
+    expect(eclipseIntel.directionTone).toBe('VOLATILE');
+    expect(eclipseIntel.directionBadge).toContain('ECLIPSE');
   });
 });

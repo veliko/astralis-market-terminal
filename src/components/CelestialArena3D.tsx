@@ -1,5 +1,5 @@
 import { Line, OrbitControls } from '@react-three/drei';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import {
   ChevronDown,
@@ -13,9 +13,21 @@ import {
   Touchpad,
   X,
 } from 'lucide-react';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import {
+  buildAspectTooltipIntel,
+  buildBodyTooltipIntel,
+  type TooltipDirectionTone,
+} from '../lib/astroTooltipIntel';
 import {
   getNextIngressForBody,
   getNextStationForBody,
@@ -34,6 +46,12 @@ export type LabelDensityMode = 'FULL' | 'COMPACT' | 'OFF';
 export type HorizonFloorFilter = 'ALL' | 'SWING_PLUS' | 'CYCLICAL_PLUS' | 'GRAND_ONLY';
 type PointerInputMode = 'TRACKPAD' | 'MOUSE';
 
+type HoveredSceneTarget =
+  | { kind: 'BODY'; bodyId: BodyId }
+  | { kind: 'ASPECT'; aspectId: string };
+
+const NODAL_AXIS_ASPECT_ID = '__NODAL_AXIS__';
+
 interface CelestialArena3DProps {
   snapshot: EphemerisSnapshot;
   selectedBody: BodyId | null;
@@ -49,6 +67,44 @@ const BEZEL_INNER = 22.0;
 const BEZEL_OUTER = 27.2;
 const ECLIPTIC_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+// Shared module-level zero-allocation 3D raycast colliders for hover hit-testing
+const UNIT_HIT_CYLINDER = new THREE.CylinderGeometry(1, 1, 1, 8, 1);
+const UNIT_HIT_SPHERE = new THREE.SphereGeometry(1, 14, 14);
+const INVISIBLE_HIT_MAT = new THREE.MeshBasicMaterial({
+  transparent: true,
+  opacity: 0,
+  depthWrite: false,
+});
+
+function getDirectionToneStyle(tone: TooltipDirectionTone): {
+  badge: string;
+  accentText: string;
+} {
+  switch (tone) {
+    case 'BULLISH':
+      return {
+        badge:
+          'border-emerald-400/50 bg-emerald-500/15 text-emerald-200',
+        accentText: 'text-emerald-300',
+      };
+    case 'BEARISH':
+      return {
+        badge: 'border-rose-400/50 bg-rose-500/15 text-rose-200',
+        accentText: 'text-rose-300',
+      };
+    case 'VOLATILE':
+      return {
+        badge: 'border-amber-400/55 bg-amber-500/15 text-amber-200',
+        accentText: 'text-amber-300',
+      };
+    case 'ROTATIONAL':
+      return {
+        badge: 'border-sky-400/50 bg-sky-500/15 text-sky-200',
+        accentText: 'text-sky-300',
+      };
+  }
+}
 
 const SCALE_RANK: Record<InfluenceScale, number> = {
   GRAND: 3,
@@ -563,18 +619,28 @@ function AspectBeam3D({
   posB,
   dimmed,
   isFocusedBodyAspect,
+  isHovered,
+  isConnectedToHoveredBody,
+  onHoverStart,
+  onHoverEnd,
+  onSelectAspect,
 }: {
   aspect: ActiveAspect;
   posA: [number, number, number];
   posB: [number, number, number];
   dimmed: boolean;
   isFocusedBodyAspect: boolean;
+  isHovered: boolean;
+  isConnectedToHoveredBody: boolean;
+  onHoverStart: (aspectId: string) => void;
+  onHoverEnd: (aspectId: string, e: ThreeEvent<PointerEvent>) => void;
+  onSelectAspect: (bodyId: BodyId) => void;
 }) {
   const pulseARef = useRef<THREE.Mesh>(null);
   const pulseBRef = useRef<THREE.Mesh>(null);
   const scale = aspect.influenceScale;
 
-  const { curve, points } = useMemo(() => {
+  const { curve, points, hitSegments } = useMemo(() => {
     const vA = new THREE.Vector3(...posA);
     const vB = new THREE.Vector3(...posB);
     const mid = vA.clone().add(vB).multiplyScalar(0.5);
@@ -595,19 +661,57 @@ function AspectBeam3D({
     const sampled = qCurve
       .getPoints(scale === 'DAILY' ? 20 : 38)
       .map((p) => [p.x, p.y, p.z] as [number, number, number]);
-    return { curve: qCurve, points: sampled };
+
+    // 4-segment invisible curved cylinder collider (zero geometry allocations)
+    const segCount = 4;
+    const tMin = 0.07;
+    const tSpan = 0.86;
+    const hitRadius =
+      scale === 'GRAND'
+        ? 0.42
+        : scale === 'CYCLICAL'
+          ? 0.36
+          : scale === 'SWING'
+            ? 0.3
+            : 0.25;
+    const p0 = new THREE.Vector3();
+    const p1 = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const segments: Array<{
+      pos: [number, number, number];
+      quat: THREE.Quaternion;
+      scale: [number, number, number];
+    }> = [];
+
+    for (let i = 0; i < segCount; i++) {
+      const u0 = tMin + (tSpan * i) / segCount;
+      const u1 = tMin + (tSpan * (i + 1)) / segCount;
+      qCurve.getPoint(u0, p0);
+      qCurve.getPoint(u1, p1);
+      const len = p0.distanceTo(p1);
+      if (len < 1e-3) continue;
+      dir.subVectors(p1, p0).divideScalar(len);
+      segments.push({
+        pos: [(p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5, (p0.z + p1.z) * 0.5],
+        quat: new THREE.Quaternion().setFromUnitVectors(WORLD_UP, dir),
+        scale: [hitRadius, len * 1.04, hitRadius],
+      });
+    }
+
+    return { curve: qCurve, points: sampled, hitSegments: segments };
   }, [posA, posB, scale]);
 
   const showPulses =
     !dimmed &&
-    (scale === 'GRAND' ||
+    (isHovered ||
+      scale === 'GRAND' ||
       scale === 'CYCLICAL' ||
       (scale === 'SWING' && aspect.intensity > 0.35 && aspect.state === 'APPLYING') ||
       isFocusedBodyAspect);
 
   useFrame(({ clock }) => {
     if (!showPulses) return;
-    const speed = scale === 'GRAND' ? 0.28 : scale === 'CYCLICAL' ? 0.38 : 0.5;
+    const speed = isHovered ? 0.55 : scale === 'GRAND' ? 0.28 : scale === 'CYCLICAL' ? 0.38 : 0.5;
     const t = (clock.getElapsedTime() * (speed + aspect.intensity * 0.35)) % 1;
     const u1 = aspect.state === 'APPLYING' ? t * 0.5 : 0.5 - t * 0.5;
     const u2 = aspect.state === 'APPLYING' ? 1 - t * 0.5 : 0.5 + t * 0.5;
@@ -647,23 +751,36 @@ function AspectBeam3D({
       : Math.min(0.26, 0.09 + aspect.intensity * 0.17);
   }
 
-  const isDashedDaily = scale === 'DAILY' && !isFocusedBodyAspect;
+  if (!dimmed && isHovered) {
+    lineWidth = Math.max(3.4, lineWidth * 1.55);
+    baseOpacity = 1.0;
+    glowWidth = Math.max(lineWidth * 2.75, 7.8);
+  } else if (!dimmed && isConnectedToHoveredBody) {
+    lineWidth = Math.max(1.6, lineWidth * 1.18);
+    baseOpacity = Math.min(0.96, baseOpacity + 0.26);
+    glowWidth = Math.max(glowWidth, lineWidth * 1.85);
+  }
+
+  const isDashedDaily =
+    scale === 'DAILY' && !isFocusedBodyAspect && !isHovered && !isConnectedToHoveredBody;
   const pulseRadius =
-    scale === 'GRAND'
-      ? 0.14 + aspect.intensity * 0.09
-      : scale === 'CYCLICAL'
-        ? 0.11 + aspect.intensity * 0.08
-        : 0.08 + aspect.intensity * 0.05;
+    isHovered
+      ? 0.18
+      : scale === 'GRAND'
+        ? 0.14 + aspect.intensity * 0.09
+        : scale === 'CYCLICAL'
+          ? 0.11 + aspect.intensity * 0.08
+          : 0.08 + aspect.intensity * 0.05;
 
   return (
     <group>
       {glowWidth > 0 && !dimmed && (
         <Line
           points={points}
-          color={aspect.color}
+          color={isHovered ? '#FFF3D6' : aspect.color}
           lineWidth={glowWidth}
           transparent
-          opacity={baseOpacity * 0.24}
+          opacity={isHovered ? 0.36 : baseOpacity * 0.24}
         />
       )}
       <Line
@@ -676,7 +793,38 @@ function AspectBeam3D({
         transparent
         opacity={baseOpacity}
       />
-      {aspect.type === 'CONJUNCTION' && !dimmed && scale !== 'DAILY' && (
+
+      {/* Invisible 3D curved cylinder colliders for effortless line hover & click */}
+      {!dimmed &&
+        hitSegments.map((seg, idx) => (
+          <mesh
+            key={idx}
+            position={seg.pos}
+            quaternion={seg.quat}
+            scale={seg.scale}
+            geometry={UNIT_HIT_CYLINDER}
+            material={INVISIBLE_HIT_MAT}
+            userData={{ hoverKey: `aspect:${aspect.id}` }}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              onHoverStart(aspect.id);
+            }}
+            onPointerMove={(e) => {
+              e.stopPropagation();
+              onHoverStart(aspect.id);
+            }}
+            onPointerOut={(e) => {
+              onHoverEnd(aspect.id, e);
+            }}
+            onClick={(e) => {
+              if (e.delta > 5) return;
+              e.stopPropagation();
+              onSelectAspect(aspect.bodyA);
+            }}
+          />
+        ))}
+
+      {aspect.type === 'CONJUNCTION' && !dimmed && (scale !== 'DAILY' || isHovered) && (
         <mesh
           position={[
             (posA[0] + posB[0]) * 0.5,
@@ -688,14 +836,14 @@ function AspectBeam3D({
           <ringGeometry
             args={[
               scale === 'GRAND' ? 0.72 : 0.55,
-              (scale === 'GRAND' ? 1.15 : 0.88) + aspect.intensity * 0.35,
+              (scale === 'GRAND' ? 1.15 : 0.88) + aspect.intensity * 0.35 + (isHovered ? 0.22 : 0),
               36,
             ]}
           />
           <meshBasicMaterial
             color={aspect.isCriticalConjunction ? '#FB7185' : '#FACC15'}
             transparent
-            opacity={0.4 + aspect.intensity * 0.5}
+            opacity={isHovered ? 0.92 : 0.4 + aspect.intensity * 0.5}
             side={THREE.DoubleSide}
           />
         </mesh>
@@ -705,18 +853,18 @@ function AspectBeam3D({
           <mesh ref={pulseARef}>
             <sphereGeometry args={[pulseRadius, 10, 10]} />
             <meshBasicMaterial
-              color={aspect.color}
+              color={isHovered ? '#FFF8E7' : aspect.color}
               transparent
-              opacity={aspect.state === 'APPLYING' ? 0.95 : 0.55}
+              opacity={isHovered ? 1 : aspect.state === 'APPLYING' ? 0.95 : 0.55}
             />
           </mesh>
-          {(scale === 'GRAND' || scale === 'CYCLICAL') && (
+          {(scale === 'GRAND' || scale === 'CYCLICAL' || isHovered) && (
             <mesh ref={pulseBRef}>
               <sphereGeometry args={[pulseRadius, 10, 10]} />
               <meshBasicMaterial
-                color={aspect.color}
+                color={isHovered ? '#FFF8E7' : aspect.color}
                 transparent
-                opacity={aspect.state === 'APPLYING' ? 0.95 : 0.55}
+                opacity={isHovered ? 1 : aspect.state === 'APPLYING' ? 0.95 : 0.55}
               />
             </mesh>
           )}
@@ -732,6 +880,8 @@ function CelestialBodyMesh({
   orbitRadius,
   orbitLon,
   isSelected,
+  isHovered,
+  isAspectEndpointHovered,
   isDimmed,
   isVocMoon,
   hasActiveEclipse,
@@ -739,12 +889,16 @@ function CelestialBodyMesh({
   showStem,
   viewMode,
   onSelect,
+  onHoverStart,
+  onHoverEnd,
 }: {
   body: BodyTelemetry;
   position: [number, number, number];
   orbitRadius: number;
   orbitLon: number;
   isSelected: boolean;
+  isHovered: boolean;
+  isAspectEndpointHovered: boolean;
   isDimmed: boolean;
   isVocMoon: boolean;
   hasActiveEclipse: boolean;
@@ -752,6 +906,8 @@ function CelestialBodyMesh({
   showStem: boolean;
   viewMode: ViewCoordinateMode;
   onSelect: (id: BodyId) => void;
+  onHoverStart: (id: BodyId) => void;
+  onHoverEnd: (id: BodyId, e: ThreeEvent<PointerEvent>) => void;
 }) {
   const rxHaloRef = useRef<THREE.Mesh>(null);
   const scale = body.influenceScale;
@@ -797,15 +953,18 @@ function CelestialBodyMesh({
             ? 0.82
             : 0.9;
 
+  const isHighlighted = isSelected || isHovered || isAspectEndpointHovered;
+  const hitSphereScale = Math.max(0.74, body.sphereRadius * scaleVisualMultiplier * 2.15);
+
   return (
     <group>
-      {ribbonSegments && !isDimmed && (scale !== 'DAILY' || isSelected) && (
+      {ribbonSegments && !isDimmed && (scale !== 'DAILY' || isHighlighted) && (
         <Line
           points={ribbonSegments}
           color={body.isRetrograde ? '#F43F5E' : body.accentColor}
-          lineWidth={isSelected ? 2.4 : scale === 'GRAND' ? 1.8 : 1.3}
+          lineWidth={isSelected || isHovered ? 2.4 : scale === 'GRAND' ? 1.8 : 1.3}
           transparent
-          opacity={isSelected ? 0.72 : scale === 'GRAND' ? 0.42 : 0.28}
+          opacity={isSelected || isHovered ? 0.72 : scale === 'GRAND' ? 0.42 : 0.28}
         />
       )}
 
@@ -822,7 +981,7 @@ function CelestialBodyMesh({
         />
       )}
 
-      {orbitRadius > 0.5 && !isDimmed && (scale !== 'DAILY' || isSelected) && (
+      {orbitRadius > 0.5 && !isDimmed && (scale !== 'DAILY' || isHighlighted) && (
         <mesh position={[arrowPos[0], 0.04, arrowPos[2]]} quaternion={arrowQuat}>
           <coneGeometry args={[0.13, 0.38, 8]} />
           <meshBasicMaterial
@@ -841,6 +1000,30 @@ function CelestialBodyMesh({
           onSelect(body.id);
         }}
       >
+        {/* Invisible enlarged 3D hit-sphere so planet hover takes clean priority over chord endpoints */}
+        <mesh
+          scale={hitSphereScale}
+          geometry={UNIT_HIT_SPHERE}
+          material={INVISIBLE_HIT_MAT}
+          userData={{ hoverKey: `body:${body.id}` }}
+          onPointerOver={(e) => {
+            e.stopPropagation();
+            onHoverStart(body.id);
+          }}
+          onPointerMove={(e) => {
+            e.stopPropagation();
+            onHoverStart(body.id);
+          }}
+          onPointerOut={(e) => {
+            onHoverEnd(body.id, e);
+          }}
+          onClick={(e) => {
+            if (e.delta > 5) return;
+            e.stopPropagation();
+            onSelect(body.id);
+          }}
+        />
+
         {/* Architectural Ecliptic Plinth for GRAND & CYCLICAL Macro Bodies */}
         {(scale === 'GRAND' || scale === 'CYCLICAL') && !isDimmed && (
           <mesh position={[0, -position[1] + 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
@@ -854,20 +1037,20 @@ function CelestialBodyMesh({
             <meshBasicMaterial
               color={body.isNode ? body.color : scale === 'GRAND' ? '#E3C582' : body.accentColor}
               transparent
-              opacity={scale === 'GRAND' ? 0.52 : 0.42}
+              opacity={isHovered ? 0.78 : scale === 'GRAND' ? 0.52 : 0.42}
               side={THREE.DoubleSide}
             />
           </mesh>
         )}
 
         {body.isNode ? (
-          <group>
+          <group scale={isHovered ? 1.14 : isAspectEndpointHovered ? 1.07 : 1}>
             <mesh rotation={[0, ((orbitLon + 90) * Math.PI) / 180, 0]}>
               <torusGeometry args={[0.5, 0.08, 16, 40]} />
               <meshStandardMaterial
                 color={body.color}
                 emissive={body.accentColor}
-                emissiveIntensity={isSelected ? 1.55 : 0.95}
+                emissiveIntensity={isSelected || isHovered ? 1.65 : 0.95}
                 metalness={0.85}
                 roughness={0.18}
               />
@@ -881,31 +1064,43 @@ function CelestialBodyMesh({
           <mesh>
             <sphereGeometry
               args={[
-                body.sphereRadius * scaleVisualMultiplier * (isSelected ? 1.22 : 1),
+                body.sphereRadius *
+                  scaleVisualMultiplier *
+                  (isSelected ? 1.22 : isHovered ? 1.16 : isAspectEndpointHovered ? 1.09 : 1),
                 28,
                 28,
               ]}
             />
             <meshStandardMaterial
-              color={isVocMoon && !hasActiveEclipse ? '#64748B' : body.color}
+              color={isVocMoon && !hasActiveEclipse && !isHovered ? '#64748B' : body.color}
               emissive={body.id === 'Sun' ? '#F59E0B' : body.accentColor}
               emissiveIntensity={
                 body.id === 'Sun'
                   ? 1.5
-                  : isSelected
-                    ? 0.95
-                    : isDimmed || (isVocMoon && !hasActiveEclipse)
-                      ? 0.1
-                      : scale === 'GRAND'
-                        ? 0.62
-                        : scale === 'CYCLICAL'
-                          ? 0.52
-                          : 0.36
+                  : isSelected || isHovered
+                    ? 1.05
+                    : isAspectEndpointHovered
+                      ? 0.82
+                      : isDimmed || (isVocMoon && !hasActiveEclipse)
+                        ? 0.1
+                        : scale === 'GRAND'
+                          ? 0.62
+                          : scale === 'CYCLICAL'
+                            ? 0.52
+                            : 0.36
               }
               metalness={body.id === 'Sun' ? 0.1 : 0.55}
               roughness={body.id === 'Sun' ? 0.2 : 0.32}
-              transparent={isDimmed || (isVocMoon && !hasActiveEclipse)}
-              opacity={isDimmed ? 0.28 : isVocMoon && !hasActiveEclipse ? 0.65 : 1}
+              transparent={(isDimmed || (isVocMoon && !hasActiveEclipse)) && !isHovered}
+              opacity={
+                isHovered
+                  ? 1
+                  : isDimmed
+                    ? 0.28
+                    : isVocMoon && !hasActiveEclipse
+                      ? 0.65
+                      : 1
+              }
             />
           </mesh>
         )}
@@ -916,10 +1111,10 @@ function CelestialBodyMesh({
             <meshStandardMaterial
               color="#E3C582"
               emissive="#8B6C35"
-              emissiveIntensity={0.38}
+              emissiveIntensity={isHovered ? 0.62 : 0.38}
               side={THREE.DoubleSide}
               transparent
-              opacity={isDimmed ? 0.22 : 0.86}
+              opacity={isDimmed && !isHovered ? 0.22 : 0.86}
             />
           </mesh>
         )}
@@ -930,25 +1125,26 @@ function CelestialBodyMesh({
             <meshBasicMaterial
               color="#FBBF24"
               transparent
-              opacity={hasActiveEclipse ? 0.8 : 0.35}
+              opacity={hasActiveEclipse || isHovered ? 0.8 : 0.35}
               side={THREE.DoubleSide}
             />
           </mesh>
         )}
 
-        {(body.isRetrograde || body.stationState !== 'NONE' || isSelected) && (
+        {(body.isRetrograde || body.stationState !== 'NONE' || isHighlighted) && (
           <mesh ref={rxHaloRef} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry
               args={[
                 body.sphereRadius * scaleVisualMultiplier + 0.16,
-                body.sphereRadius * scaleVisualMultiplier + (isSelected ? 0.38 : 0.28),
+                body.sphereRadius * scaleVisualMultiplier +
+                  (isSelected || isHovered ? 0.4 : 0.28),
                 36,
               ]}
             />
             <meshBasicMaterial
-              color={isSelected ? '#F3DC9F' : rxBadgeColor}
+              color={isSelected || isHovered ? '#F3DC9F' : rxBadgeColor}
               transparent
-              opacity={isSelected ? 0.9 : 0.78}
+              opacity={isSelected || isHovered ? 0.94 : 0.78}
               side={THREE.DoubleSide}
             />
           </mesh>
@@ -961,7 +1157,7 @@ function CelestialBodyMesh({
               [0, stemHeight, 0],
             ]}
             color={
-              isSelected
+              isSelected || isHovered
                 ? '#F3DC9F'
                 : scale === 'GRAND'
                   ? 'rgba(227, 197, 130, 0.7)'
@@ -971,9 +1167,17 @@ function CelestialBodyMesh({
                       ? 'rgba(148, 163, 184, 0.42)'
                       : 'rgba(100, 116, 139, 0.26)'
             }
-            lineWidth={isSelected ? 1.8 : scale === 'GRAND' ? 1.35 : scale === 'CYCLICAL' ? 1.15 : 0.85}
+            lineWidth={
+              isSelected || isHovered
+                ? 1.9
+                : scale === 'GRAND'
+                  ? 1.35
+                  : scale === 'CYCLICAL'
+                    ? 1.15
+                    : 0.85
+            }
             transparent
-            opacity={isSelected ? 0.92 : scale === 'DAILY' ? 0.35 : 0.65}
+            opacity={isSelected || isHovered ? 0.95 : scale === 'DAILY' ? 0.35 : 0.65}
           />
         )}
       </group>
@@ -1007,6 +1211,11 @@ function AstrolabeScene({
   layout,
   selectedBody,
   onSelectBody,
+  hoveredTarget,
+  onHoverBodyStart,
+  onHoverBodyEnd,
+  onHoverAspectStart,
+  onHoverAspectEnd,
   macroOnly,
   showShadowZones,
   viewMode,
@@ -1021,6 +1230,11 @@ function AstrolabeScene({
   layout: ComputedSceneLayout;
   selectedBody: BodyId | null;
   onSelectBody: (id: BodyId | null) => void;
+  hoveredTarget: HoveredSceneTarget | null;
+  onHoverBodyStart: (id: BodyId) => void;
+  onHoverBodyEnd: (id: BodyId, e: ThreeEvent<PointerEvent>) => void;
+  onHoverAspectStart: (aspectId: string) => void;
+  onHoverAspectEnd: (aspectId: string, e: ThreeEvent<PointerEvent>) => void;
   macroOnly: boolean;
   showShadowZones: boolean;
   viewMode: ViewCoordinateMode;
@@ -1064,11 +1278,36 @@ function AstrolabeScene({
     ];
   }, [snapshot.bodyList, viewMode, macroOnly]);
 
-  const nodalAxisPoints = useMemo(() => {
-    return [
-      layout.bodyPositions.NorthNode.pos,
-      layout.bodyPositions.SouthNode.pos,
-    ] as [number, number, number][];
+  const { nodalAxisPoints, nodalAxisHitSegments } = useMemo(() => {
+    const pN = layout.bodyPositions.NorthNode.pos;
+    const pS = layout.bodyPositions.SouthNode.pos;
+    const vN = new THREE.Vector3(...pN);
+    const vS = new THREE.Vector3(...pS);
+    const spans: Array<[number, number]> = [
+      [0.09, 0.41],
+      [0.59, 0.91],
+    ];
+    const segs: Array<{
+      pos: [number, number, number];
+      quat: THREE.Quaternion;
+      scale: [number, number, number];
+    }> = [];
+    for (const [u0, u1] of spans) {
+      const a = vN.clone().lerp(vS, u0);
+      const b = vN.clone().lerp(vS, u1);
+      const len = a.distanceTo(b);
+      if (len < 1e-3) continue;
+      const dir = b.clone().sub(a).divideScalar(len);
+      segs.push({
+        pos: [(a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5],
+        quat: new THREE.Quaternion().setFromUnitVectors(WORLD_UP, dir),
+        scale: [0.28, len, 0.28],
+      });
+    }
+    return {
+      nodalAxisPoints: [pN, pS] as [number, number, number][],
+      nodalAxisHitSegments: segs,
+    };
   }, [layout.bodyPositions]);
 
   // 3–6M Nodal Eclipse-Season Impact Arcs (+-12° around South Node & North Node)
@@ -1084,6 +1323,18 @@ function AstrolabeScene({
   }, [snapshot.bodies.SouthNode.elon, snapshot.bodies.NorthNode.elon]);
 
   const minScaleRank = MIN_SCALE_FOR_FILTER[horizonFilter];
+  const hoveredBodyId = hoveredTarget?.kind === 'BODY' ? hoveredTarget.bodyId : null;
+  const hoveredAspectId =
+    hoveredTarget?.kind === 'ASPECT' ? hoveredTarget.aspectId : null;
+  const isNodalAxisHovered = hoveredAspectId === NODAL_AXIS_ASPECT_ID;
+  const hoveredAspectPair = useMemo(() => {
+    if (!hoveredAspectId) return null;
+    if (hoveredAspectId === NODAL_AXIS_ASPECT_ID) {
+      return { bodyA: 'NorthNode' as BodyId, bodyB: 'SouthNode' as BodyId };
+    }
+    const found = layout.visibleAspects.find((a) => a.id === hoveredAspectId);
+    return found ? { bodyA: found.bodyA, bodyB: found.bodyB } : null;
+  }, [hoveredAspectId, layout.visibleAspects]);
 
   return (
     <>
@@ -1271,21 +1522,53 @@ function AstrolabeScene({
       {/* 3–6M Nodal Impact Corridors & Active Solar/Lunar Eclipse Architecture */}
       {viewMode === 'GEOCENTRIC' && minScaleRank <= 2 && (
         <group>
-          {/* Nodal Axis Spine (North Node <-> South Node) */}
+          {/* Nodal Axis Spine (North Node <-> South Node) + Hover Colliders */}
           <Line
             points={nodalAxisPoints}
-            color="#E3C582"
-            lineWidth={1.6}
-            dashed
+            color={isNodalAxisHovered ? '#FFF3D6' : '#E3C582'}
+            lineWidth={isNodalAxisHovered ? 3.2 : 1.6}
+            dashed={!isNodalAxisHovered}
             dashSize={0.5}
             gapSize={0.3}
             transparent
             opacity={
-              selectedBody && selectedBody !== 'NorthNode' && selectedBody !== 'SouthNode'
-                ? 0.15
-                : 0.52
+              isNodalAxisHovered
+                ? 0.96
+                : selectedBody && selectedBody !== 'NorthNode' && selectedBody !== 'SouthNode'
+                  ? 0.15
+                  : 0.52
             }
           />
+          {(!selectedBody ||
+            selectedBody === 'NorthNode' ||
+            selectedBody === 'SouthNode') &&
+            nodalAxisHitSegments.map((seg, idx) => (
+              <mesh
+                key={`nodal-hit-${idx}`}
+                position={seg.pos}
+                quaternion={seg.quat}
+                scale={seg.scale}
+                geometry={UNIT_HIT_CYLINDER}
+                material={INVISIBLE_HIT_MAT}
+                userData={{ hoverKey: `aspect:${NODAL_AXIS_ASPECT_ID}` }}
+                onPointerOver={(e) => {
+                  e.stopPropagation();
+                  onHoverAspectStart(NODAL_AXIS_ASPECT_ID);
+                }}
+                onPointerMove={(e) => {
+                  e.stopPropagation();
+                  onHoverAspectStart(NODAL_AXIS_ASPECT_ID);
+                }}
+                onPointerOut={(e) => {
+                  onHoverAspectEnd(NODAL_AXIS_ASPECT_ID, e);
+                }}
+                onClick={(e) => {
+                  if (e.delta > 5) return;
+                  e.stopPropagation();
+                  onSelectBody('SouthNode');
+                }}
+              />
+            ))}
 
           {/* South Node 3–6M Valuation/Leverage Drain Corridor (+-12° Ecliptic Window) */}
           <Line
@@ -1472,6 +1755,10 @@ function AstrolabeScene({
           const pA = layout.bodyPositions[asp.bodyA].pos;
           const pB = layout.bodyPositions[asp.bodyB].pos;
           const dimmed = selectedBody !== null && !isFocusedBodyAspect;
+          const isHovered = hoveredAspectId === asp.id;
+          const isConnectedToHoveredBody =
+            hoveredBodyId !== null &&
+            (asp.bodyA === hoveredBodyId || asp.bodyB === hoveredBodyId);
           return (
             <AspectBeam3D
               key={asp.id}
@@ -1480,6 +1767,11 @@ function AstrolabeScene({
               posB={pB}
               dimmed={dimmed}
               isFocusedBodyAspect={isFocusedBodyAspect}
+              isHovered={isHovered}
+              isConnectedToHoveredBody={isConnectedToHoveredBody}
+              onHoverStart={onHoverAspectStart}
+              onHoverEnd={onHoverAspectEnd}
+              onSelectAspect={(bId) => onSelectBody(selectedBody === bId ? null : bId)}
             />
           );
         })}
@@ -1488,8 +1780,14 @@ function AstrolabeScene({
       {layout.visibleBodies.map((b) => {
         const bp = layout.bodyPositions[b.id];
         const isSelected = selectedBody === b.id;
+        const isHovered = hoveredBodyId === b.id;
+        const isAspectEndpointHovered =
+          hoveredAspectPair !== null &&
+          (hoveredAspectPair.bodyA === b.id || hoveredAspectPair.bodyB === b.id);
         const isBelowFloor =
           !isSelected &&
+          !isHovered &&
+          !isAspectEndpointHovered &&
           !(b.id === 'Moon' && snapshot.lunar.eclipse && minScaleRank <= 2) &&
           SCALE_RANK[b.influenceScale] < minScaleRank;
         const isConnectedToSelected =
@@ -1520,6 +1818,8 @@ function AstrolabeScene({
             orbitRadius={bp.radius}
             orbitLon={bp.lon}
             isSelected={isSelected}
+            isHovered={isHovered}
+            isAspectEndpointHovered={isAspectEndpointHovered}
             isDimmed={!isConnectedToSelected}
             isVocMoon={b.id === 'Moon' && snapshot.lunar.isVoidOfCourse}
             hasActiveEclipse={
@@ -1529,6 +1829,8 @@ function AstrolabeScene({
             showStem={labelDensity !== 'OFF' && isConnectedToSelected}
             viewMode={viewMode}
             onSelect={(id) => onSelectBody(selectedBody === id ? null : id)}
+            onHoverStart={onHoverBodyStart}
+            onHoverEnd={onHoverBodyEnd}
           />
         );
       })}
@@ -1563,8 +1865,73 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     mode: 'PERSPECTIVE' | 'TOPDOWN' | 'RECENTER';
     seq: number;
   }>({ mode: 'PERSPECTIVE', seq: 0 });
+  const [hoveredTarget, setHoveredTarget] = useState<HoveredSceneTarget | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   const hudDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const viewportRef = useRef<HTMLElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const pointerPosRef = useRef<{ x: number; y: number }>({ x: 260, y: 180 });
+  const pointerDownRef = useRef<{ active: boolean; x: number; y: number }>({
+    active: false,
+    x: 0,
+    y: 0,
+  });
+
+  const handleHoverBodyStart = useCallback((bodyId: BodyId) => {
+    setHoveredTarget((prev) =>
+      prev?.kind === 'BODY' && prev.bodyId === bodyId ? prev : { kind: 'BODY', bodyId },
+    );
+  }, []);
+
+  const handleHoverBodyEnd = useCallback(
+    (bodyId: BodyId, e?: ThreeEvent<PointerEvent>) => {
+      const key = `body:${bodyId}`;
+      if (e?.intersections.some((hit) => hit.object.userData?.hoverKey === key)) {
+        return;
+      }
+      setHoveredTarget((prev) =>
+        prev?.kind === 'BODY' && prev.bodyId === bodyId ? null : prev,
+      );
+    },
+    [],
+  );
+
+  const handleHoverAspectStart = useCallback((aspectId: string) => {
+    setHoveredTarget((prev) =>
+      prev?.kind === 'ASPECT' && prev.aspectId === aspectId
+        ? prev
+        : { kind: 'ASPECT', aspectId },
+    );
+  }, []);
+
+  const handleHoverAspectEnd = useCallback(
+    (aspectId: string, e?: ThreeEvent<PointerEvent>) => {
+      const key = `aspect:${aspectId}`;
+      if (e?.intersections.some((hit) => hit.object.userData?.hoverKey === key)) {
+        return;
+      }
+      setHoveredTarget((prev) =>
+        prev?.kind === 'ASPECT' && prev.aspectId === aspectId ? null : prev,
+      );
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const clearDrag = () => {
+      pointerDownRef.current.active = false;
+      setIsDragging(false);
+    };
+    window.addEventListener('pointerup', clearDrag);
+    window.addEventListener('pointercancel', clearDrag);
+    window.addEventListener('blur', clearDrag);
+    return () => {
+      window.removeEventListener('pointerup', clearDrag);
+      window.removeEventListener('pointercancel', clearDrag);
+      window.removeEventListener('blur', clearDrag);
+    };
+  }, []);
 
   // Compute deterministic 3D layout + anti-overlap HUD anchors shared between Canvas and Overlay
   const layout = useMemo<ComputedSceneLayout>(() => {
@@ -1738,14 +2105,143 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     return { body, nextStation, nextIngress, activeAspects };
   }, [selectedBody, snapshot]);
 
+  const nodalAxisAspect = useMemo<ActiveAspect>(() => {
+    const nn = snapshot.bodies.NorthNode;
+    const sn = snapshot.bodies.SouthNode;
+    return {
+      id: NODAL_AXIS_ASPECT_ID,
+      bodyA: 'NorthNode',
+      bodyB: 'SouthNode',
+      type: 'OPPOSITION',
+      symbol: '☍',
+      label: 'Nodal Polarity Axis',
+      targetAngle: 180,
+      separation: 180,
+      orb: 0,
+      maxOrb: 12,
+      intensity: 1,
+      isHard: true,
+      isCriticalConjunction: false,
+      state: 'APPLYING',
+      tier: 'SECULAR_MACRO',
+      influenceScale: 'CYCLICAL',
+      impactDurationLabel: '18.6Y Axis · 3–6M+',
+      hierarchyWeight: 88,
+      color: '#E3C582',
+      marketImplication: `Structural 18.6-year nodal axis channels institutional inflows toward ☊ ${nn.signName} while auditing valuation multiples and leverage in ☋ ${sn.signName}.`,
+    };
+  }, [snapshot.bodies.NorthNode, snapshot.bodies.SouthNode]);
+
+  const activeTooltipData = useMemo(() => {
+    if (isDragging || !hoveredTarget) return null;
+    if (hoveredTarget.kind === 'BODY') {
+      const body = snapshot.bodies[hoveredTarget.bodyId];
+      if (!body) return null;
+      return {
+        kind: 'BODY' as const,
+        body,
+        intel: buildBodyTooltipIntel(body, snapshot),
+      };
+    }
+    const aspect =
+      hoveredTarget.aspectId === NODAL_AXIS_ASPECT_ID
+        ? nodalAxisAspect
+        : (layout.visibleAspects.find((a) => a.id === hoveredTarget.aspectId) ?? null);
+    if (!aspect) return null;
+    return {
+      kind: 'ASPECT' as const,
+      aspect,
+      bodyA: snapshot.bodies[aspect.bodyA],
+      bodyB: snapshot.bodies[aspect.bodyB],
+      intel: buildAspectTooltipIntel(aspect, snapshot),
+    };
+  }, [isDragging, hoveredTarget, snapshot, nodalAxisAspect, layout.visibleAspects]);
+
+  const positionTooltipEl = useCallback(() => {
+    const vp = viewportRef.current;
+    const tt = tooltipRef.current;
+    if (!vp || !tt) return;
+
+    const vpW = vp.clientWidth;
+    const vpH = vp.clientHeight;
+    const ttW = tt.offsetWidth || 372;
+    const ttH = tt.offsetHeight || 295;
+    const pad = 14;
+    const offsetX = 18;
+    const offsetY = 18;
+
+    let x = pointerPosRef.current.x + offsetX;
+    let y = pointerPosRef.current.y + offsetY;
+
+    if (x + ttW + pad > vpW) {
+      x = Math.max(pad, pointerPosRef.current.x - ttW - offsetX);
+    }
+    if (y + ttH + pad > vpH) {
+      const flippedY = pointerPosRef.current.y - ttH - offsetY;
+      y = flippedY >= pad ? flippedY : Math.max(pad, vpH - ttH - pad);
+    }
+
+    x = Math.max(pad, x);
+    y = Math.max(pad, y);
+    tt.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (activeTooltipData) {
+      positionTooltipEl();
+    }
+  }, [activeTooltipData, positionTooltipEl]);
+
+  const updatePointerCoords = useCallback(
+    (clientX: number, clientY: number) => {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      const rect = vp.getBoundingClientRect();
+      pointerPosRef.current = {
+        x: clientX - rect.left,
+        y: clientY - rect.top,
+      };
+      positionTooltipEl();
+    },
+    [positionTooltipEl],
+  );
+
   const minScaleRank = MIN_SCALE_FOR_FILTER[horizonFilter];
 
   return (
     <section
+      ref={viewportRef}
       id="celestial-arena-viewport"
       aria-label="Interactive 3D Celestial Astrolabe"
       style={{ touchAction: 'none', overscrollBehavior: 'none' }}
-      className="relative w-full h-[65vh] min-h-[480px] lg:h-full lg:min-h-0 bg-[#07090E] overflow-hidden select-none"
+      onPointerEnter={(e) => updatePointerCoords(e.clientX, e.clientY)}
+      onPointerDown={(e) => {
+        pointerDownRef.current = { active: true, x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        updatePointerCoords(e.clientX, e.clientY);
+        if (pointerDownRef.current.active && !isDragging) {
+          const dist = Math.hypot(
+            e.clientX - pointerDownRef.current.x,
+            e.clientY - pointerDownRef.current.y,
+          );
+          if (dist > 4) {
+            setIsDragging(true);
+          }
+        }
+      }}
+      onPointerUp={() => {
+        pointerDownRef.current.active = false;
+        setIsDragging(false);
+      }}
+      onPointerLeave={() => {
+        pointerDownRef.current.active = false;
+        setIsDragging(false);
+        setHoveredTarget(null);
+      }}
+      className={`relative w-full h-[65vh] min-h-[480px] lg:h-full lg:min-h-0 bg-[#07090E] overflow-hidden select-none ${
+        hoveredTarget && !isDragging ? 'cursor-pointer' : ''
+      }`}
     >
       {/* Top Overlay: Left Influence Hierarchy HUD + Right Camera & Trackpad Pills */}
       <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2">
@@ -2186,6 +2682,8 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectBody(isSelected ? null : body.id)}
+                  onMouseEnter={() => handleHoverBodyStart(body.id)}
+                  onMouseLeave={() => handleHoverBodyEnd(body.id)}
                   className={`flex items-center gap-1.5 whitespace-nowrap rounded border text-left transition-all cursor-pointer ${tierFrameClass}`}
                 >
                   <span
@@ -2279,6 +2777,12 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectBody(snapshot.lunar.eclipse!.nearestNode)}
+                onMouseEnter={() =>
+                  handleHoverBodyStart(snapshot.lunar.eclipse!.nearestNode)
+                }
+                onMouseLeave={() =>
+                  handleHoverBodyEnd(snapshot.lunar.eclipse!.nearestNode)
+                }
                 className="flex items-center gap-1.5 whitespace-nowrap rounded-md border-2 border-rose-400/90 bg-[#1B0B14]/95 px-2.5 py-1 font-mono-tabular text-[10.5px] font-bold text-rose-100 shadow-[0_0_22px_rgba(244,63,94,0.55)] cursor-pointer"
               >
                 <span className="text-amber-300">⚡</span>
@@ -2327,6 +2831,381 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         </div>
       )}
 
+      {/* Floating 3D Hover Intelligence Tooltip (Aspect Chords & Celestial Bodies) */}
+      {activeTooltipData && (
+        <div
+          ref={tooltipRef}
+          id="astrolabe-hover-tooltip"
+          role="tooltip"
+          style={{ left: 0, top: 0 }}
+          className="pointer-events-none absolute z-40 w-[348px] sm:w-[384px] will-change-transform rounded-md border border-[#C8A45D]/55 bg-[#080C15]/96 backdrop-blur-md shadow-[0_18px_48px_rgba(0,0,0,0.82)] overflow-hidden"
+        >
+          {activeTooltipData.kind === 'ASPECT' ? (
+            (() => {
+              const { aspect, bodyA, bodyB, intel } = activeTooltipData;
+              const toneStyle = getDirectionToneStyle(intel.directionTone);
+              const isNodalAxis = aspect.id === NODAL_AXIS_ASPECT_ID;
+              const scaleBadgeClass =
+                aspect.influenceScale === 'GRAND'
+                  ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                  : aspect.influenceScale === 'CYCLICAL'
+                    ? 'border-[#E3C582]/60 bg-[#C8A45D]/20 text-[#F3DC9F]'
+                    : aspect.influenceScale === 'SWING'
+                      ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                      : 'border-slate-600 bg-slate-800/80 text-slate-300';
+
+              return (
+                <div>
+                  <div
+                    className="h-1 w-full"
+                    style={{ backgroundColor: aspect.color }}
+                  />
+                  <div className="p-3 space-y-2.5">
+                    {/* Pair Header & Horizon Tier */}
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-800/90 pb-2">
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className="text-base leading-none"
+                            style={{ color: bodyA.color }}
+                          >
+                            {bodyA.glyph}
+                          </span>
+                          <span className="text-xs font-bold text-[#F8FAFC]">
+                            {bodyA.name}
+                          </span>
+                          <span
+                            className="px-1 font-mono-tabular text-sm font-bold"
+                            style={{ color: aspect.color }}
+                          >
+                            {aspect.symbol}
+                          </span>
+                          <span
+                            className="text-base leading-none"
+                            style={{ color: bodyB.color }}
+                          >
+                            {bodyB.glyph}
+                          </span>
+                          <span className="text-xs font-bold text-[#F8FAFC]">
+                            {bodyB.name}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 font-mono-tabular text-[10px] text-slate-400">
+                          {bodyA.formattedCompact} · {aspect.label.toUpperCase()} (
+                          {aspect.targetAngle}°) · {bodyB.formattedCompact}
+                        </div>
+                      </div>
+
+                      <span
+                        className={`shrink-0 rounded border px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold uppercase ${scaleBadgeClass}`}
+                      >
+                        {aspect.impactDurationLabel}
+                      </span>
+                    </div>
+
+                    {/* Exact Orb, Applying/Separating Motion & Alignment Strength */}
+                    <div className="flex items-center justify-between gap-2 rounded border border-slate-800/90 bg-[#0D1320]/90 px-2.5 py-1.5 font-mono-tabular text-[10px]">
+                      <div className="flex items-center gap-2">
+                        <span className="text-slate-400">
+                          {isNodalAxis ? 'Separation:' : 'Orb:'}{' '}
+                          <strong className="text-[#F3DC9F]">
+                            {isNodalAxis ? '180.00°' : `${aspect.orb.toFixed(2)}°`}
+                          </strong>
+                        </span>
+                        {!isNodalAxis && (
+                          <span
+                            className={`rounded px-1.5 py-[1px] text-[9px] font-semibold ${
+                              aspect.state === 'APPLYING'
+                                ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                                : 'bg-slate-800 text-slate-300 border border-slate-700'
+                            }`}
+                          >
+                            {aspect.state}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[9px] text-slate-500">Force</span>
+                        <div className="h-1.5 w-14 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full"
+                            style={{
+                              width: `${Math.max(12, Math.round(aspect.intensity * 100))}%`,
+                              backgroundColor: aspect.color,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Directional Bias & Rationale */}
+                    <div className="space-y-1">
+                      <div
+                        className={`inline-flex items-center rounded border px-2 py-0.5 font-mono-tabular text-[9.5px] font-bold tracking-tight ${toneStyle.badge}`}
+                      >
+                        {intel.directionBadge}
+                      </div>
+                      <p className="text-[11px] leading-snug text-slate-200">
+                        {intel.directionRationale}
+                      </p>
+                      <p className="text-[10.5px] leading-snug text-slate-400">
+                        {intel.geometryMechanism}
+                      </p>
+                    </div>
+
+                    {/* Impacted Market Sectors */}
+                    <div>
+                      <div className="font-mono-tabular text-[9px] font-semibold uppercase tracking-wider text-[#C8A45D]">
+                        Impacted Sectors & Assets
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {intel.sectors.map((sec) => (
+                          <span
+                            key={sec}
+                            className="rounded border border-slate-700/90 bg-[#101726] px-1.5 py-0.5 text-[10px] font-medium text-slate-200"
+                          >
+                            {sec}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Key Institutional Market Actors */}
+                    <div>
+                      <div className="font-mono-tabular text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                        Key Market Actors
+                      </div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {intel.actors.map((actor) => (
+                          <span
+                            key={actor}
+                            className="rounded border border-[#C8A45D]/30 bg-[#141824] px-1.5 py-0.5 font-mono-tabular text-[9.5px] text-[#F3DC9F]"
+                          >
+                            {actor}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Desk Synthesis */}
+                    <div className="border-t border-slate-800/90 pt-1.5 flex items-center justify-between gap-2 text-[9.5px] text-slate-500 font-mono-tabular">
+                      <span className="truncate">{intel.implication}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          ) : (
+            (() => {
+              const { body, intel } = activeTooltipData;
+              const toneStyle = getDirectionToneStyle(intel.directionTone);
+              const isVocMoon =
+                body.id === 'Moon' &&
+                snapshot.lunar.isVoidOfCourse &&
+                !snapshot.lunar.eclipse;
+              const scaleBadgeClass =
+                body.influenceScale === 'GRAND'
+                  ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                  : body.influenceScale === 'CYCLICAL'
+                    ? body.isNode
+                      ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                      : 'border-[#E3C582]/60 bg-[#C8A45D]/20 text-[#F3DC9F]'
+                    : body.influenceScale === 'SWING'
+                      ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                      : 'border-slate-600 bg-slate-800/80 text-slate-300';
+
+              return (
+                <div>
+                  <div
+                    className="h-1 w-full"
+                    style={{ backgroundColor: body.color }}
+                  />
+                  <div className="p-3 space-y-2.5">
+                    {/* Body Header & Status Badges */}
+                    <div className="flex items-start justify-between gap-2 border-b border-slate-800/90 pb-2">
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className="text-lg leading-none"
+                            style={{ color: body.color }}
+                          >
+                            {body.glyph}
+                          </span>
+                          <span className="text-xs font-bold tracking-wide text-[#F8FAFC]">
+                            {body.name.toUpperCase()}
+                          </span>
+                          <span
+                            className={`rounded border px-1.5 py-[1px] font-mono-tabular text-[9px] font-bold uppercase ${scaleBadgeClass}`}
+                          >
+                            {body.influenceScale} · {body.horizonShort}
+                          </span>
+                          {body.stationState !== 'NONE' && (
+                            <span className="rounded border border-rose-400/60 bg-rose-500/25 px-1.5 py-[1px] font-mono-tabular text-[9px] font-bold text-rose-200">
+                              {body.stationState}
+                            </span>
+                          )}
+                          {body.isRetrograde && (
+                            <span className="rounded border border-red-500/45 bg-red-500/20 px-1.5 py-[1px] font-mono-tabular text-[9px] font-bold text-red-300">
+                              Rx
+                            </span>
+                          )}
+                          {body.isAnaretic && (
+                            <span className="rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-[1px] font-mono-tabular text-[9px] font-bold text-amber-200">
+                              29° ANARETIC
+                            </span>
+                          )}
+                          {isVocMoon && (
+                            <span className="rounded border border-slate-600 bg-slate-800 px-1.5 py-[1px] font-mono-tabular text-[9px] text-slate-300">
+                              VOC
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[10.5px] text-slate-400">
+                          {intel.archetypeRole}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 3-Cell Precision Telemetry Grid */}
+                    <div className="grid grid-cols-3 gap-1.5 font-mono-tabular text-[10px]">
+                      <div className="rounded border border-slate-800/90 bg-[#0D1320]/90 px-2 py-1.5">
+                        <div className="text-[8.5px] uppercase text-slate-500">
+                          Ecliptic
+                        </div>
+                        <div className="mt-0.5 font-semibold text-[#F3DC9F]">
+                          {body.formattedCompact}
+                        </div>
+                        <div className="text-[9px] text-slate-400">
+                          {body.signName} · {body.signElement}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800/90 bg-[#0D1320]/90 px-2 py-1.5">
+                        <div className="text-[8.5px] uppercase text-slate-500">
+                          Velocity
+                        </div>
+                        <div
+                          className={`mt-0.5 font-semibold ${
+                            body.isRetrograde ? 'text-red-400' : 'text-emerald-400'
+                          }`}
+                        >
+                          {body.degPerDay >= 0 ? '+' : ''}
+                          {body.degPerDay.toFixed(3)}°/d
+                        </div>
+                        <div className="truncate text-[9px] text-slate-400">
+                          {body.isNode ? 'Mean Node' : `${body.distanceAu.toFixed(2)} AU`}
+                        </div>
+                      </div>
+                      <div className="rounded border border-slate-800/90 bg-[#0D1320]/90 px-2 py-1.5">
+                        <div className="text-[8.5px] uppercase text-slate-500">
+                          Cycle / State
+                        </div>
+                        <div className="mt-0.5 truncate font-semibold text-slate-200">
+                          {body.shadowZone
+                            ? body.shadowZone.phase.replace('_', '-')
+                            : body.id === 'Moon'
+                              ? snapshot.lunar.phaseName.split(' ')[0]
+                              : body.isRetrograde
+                                ? 'Retrograde'
+                                : 'Direct'}
+                        </div>
+                        <div className="truncate text-[9px] text-slate-400">
+                          {intel.cyclePeriod.split(' ')[0]} Orbit
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Directional Posture & Sign Regime Read */}
+                    <div className="space-y-1">
+                      <div
+                        className={`inline-flex items-center rounded border px-2 py-0.5 font-mono-tabular text-[9.5px] font-bold tracking-tight ${toneStyle.badge}`}
+                      >
+                        {intel.directionBadge}
+                      </div>
+                      <p className="text-[11px] leading-snug text-slate-200">
+                        {intel.signRegimeRead}
+                      </p>
+                    </div>
+
+                    {/* Sectors & Institutional Actors */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="font-mono-tabular text-[9px] font-semibold uppercase tracking-wider text-[#C8A45D]">
+                          Sectors
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {intel.sectors.slice(0, 3).map((sec) => (
+                            <span
+                              key={sec}
+                              className="rounded border border-slate-700/90 bg-[#101726] px-1.5 py-0.5 text-[9.5px] text-slate-200"
+                            >
+                              {sec}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="font-mono-tabular text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                          Market Actors
+                        </div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {intel.actors.slice(0, 3).map((actor) => (
+                            <span
+                              key={actor}
+                              className="rounded border border-[#C8A45D]/30 bg-[#141824] px-1.5 py-0.5 font-mono-tabular text-[9px] text-[#F3DC9F]"
+                            >
+                              {actor}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Active Connected Chords Summary */}
+                    {intel.topAspects.length > 0 && (
+                      <div className="border-t border-slate-800/90 pt-2">
+                        <div className="font-mono-tabular text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+                          Top Active Connections ({intel.topAspects.length})
+                        </div>
+                        <div className="mt-1 space-y-1 font-mono-tabular text-[9.5px]">
+                          {intel.topAspects.map((asp) => {
+                            const partnerId =
+                              asp.bodyA === body.id ? asp.bodyB : asp.bodyA;
+                            const partner = snapshot.bodies[partnerId];
+                            return (
+                              <div
+                                key={asp.id}
+                                className="flex items-center justify-between rounded bg-[#0D1320]/80 px-2 py-0.5"
+                              >
+                                <span className="text-slate-200">
+                                  <span style={{ color: asp.color }}>
+                                    {asp.symbol}
+                                  </span>{' '}
+                                  <span style={{ color: partner.color }}>
+                                    {partner.glyph}
+                                  </span>{' '}
+                                  {partner.name}
+                                </span>
+                                <span className="text-slate-400">
+                                  {asp.orb.toFixed(2)}° · {asp.impactDurationLabel}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="border-t border-slate-800/90 pt-1 text-[9.5px] font-mono-tabular text-slate-500">
+                      Click planet to pin inspector & station/ingress dates
+                    </div>
+                  </div>
+                </div>
+              );
+            })()
+          )}
+        </div>
+      )}
+
       {/* Bottom Legend: Beam Geometry + Trackpad Gesture Hint + Quick Body Strip */}
       <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2">
         <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-3 py-1.5 text-[10px] text-slate-300 backdrop-blur-md">
@@ -2351,8 +3230,8 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           <span className="hidden xl:inline text-slate-600">|</span>
           <span className="hidden xl:inline font-mono-tabular text-[9.5px] text-slate-400">
             {inputMode === 'TRACKPAD'
-              ? '2-Finger Glide: Pan · Pinch: Zoom · Drag: Orbit · Double-Click: Center'
-              : 'Wheel: Zoom · Shift+Drag / Right-Drag: Pan · Left-Drag: Orbit'}
+              ? 'Hover Planets & Beams for Intel · 2-Finger Glide: Pan · Pinch: Zoom'
+              : 'Hover Planets & Beams for Intel · Wheel: Zoom · Shift+Drag: Pan'}
           </span>
         </div>
 
@@ -2366,7 +3245,8 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 key={b.id}
                 type="button"
                 onClick={() => onSelectBody(active ? null : b.id)}
-                title={`${b.name} [${b.horizonShort}]: ${b.formattedDMS}${b.isRetrograde ? ' (Rx)' : ''}${isVoc ? ' (VOC)' : ''}`}
+                onMouseEnter={() => handleHoverBodyStart(b.id)}
+                onMouseLeave={() => handleHoverBodyEnd(b.id)}
                 className={`flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-tabular text-[10.5px] transition cursor-pointer ${
                   active
                     ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#F3DC9F]/70'
@@ -2397,6 +3277,11 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           layout={layout}
           selectedBody={selectedBody}
           onSelectBody={onSelectBody}
+          hoveredTarget={hoveredTarget}
+          onHoverBodyStart={handleHoverBodyStart}
+          onHoverBodyEnd={handleHoverBodyEnd}
+          onHoverAspectStart={handleHoverAspectStart}
+          onHoverAspectEnd={handleHoverAspectEnd}
           macroOnly={macroOnly}
           showShadowZones={showShadowZones}
           viewMode={viewMode}
