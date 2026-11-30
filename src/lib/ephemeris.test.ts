@@ -157,4 +157,57 @@ describe('Astronomical & Ephemeris Engine Checkpoints', () => {
     const bookmarks = getMacroInflectionBookmarks(new Date('2026-11-25T16:00:00Z'));
     expect(bookmarks.length).toBeGreaterThanOrEqual(10);
   });
+
+  it('Stratifies 4-tier InfluenceScale (Grand > Cyclical/Nodal/Eclipse > Swing > Daily) and detects Void-of-Course Moon', () => {
+    // Aug 12, 2026 Solar Eclipse in Leo upgrades Sun-Moon conjunction to CYCLICAL (3–6M Eclipse)
+    const eclipseSnap = computeEphemerisSnapshot(new Date('2026-08-12T17:46:00Z'));
+    const eclipseConj = eclipseSnap.aspects.find(
+      (a) =>
+        ((a.bodyA === 'Sun' && a.bodyB === 'Moon') ||
+          (a.bodyA === 'Moon' && a.bodyB === 'Sun')) &&
+        a.type === 'CONJUNCTION',
+    );
+    expect(eclipseConj).toBeDefined();
+    expect(eclipseConj!.influenceScale).toBe('CYCLICAL');
+    expect(eclipseConj!.hierarchyWeight).toBeGreaterThanOrEqual(90);
+
+    // Nov 12, 2026: Grand (Uranus-Pluto) & Cyclical (Jupiter-SouthNode) strictly outweigh Daily lunar aspects
+    const novSnap = computeEphemerisSnapshot(new Date('2026-11-12T12:00:00Z'));
+    const uraPlu = novSnap.aspects.find(
+      (a) =>
+        (a.bodyA === 'Uranus' && a.bodyB === 'Pluto') ||
+        (a.bodyA === 'Pluto' && a.bodyB === 'Uranus'),
+    );
+    const jupSn = novSnap.aspects.find(
+      (a) =>
+        (a.bodyA === 'Jupiter' && a.bodyB === 'SouthNode') ||
+        (a.bodyA === 'SouthNode' && a.bodyB === 'Jupiter'),
+    );
+    const dailyMoon = novSnap.aspects.filter((a) => a.influenceScale === 'DAILY');
+
+    expect(uraPlu?.influenceScale).toBe('GRAND');
+    expect(jupSn?.influenceScale).toBe('CYCLICAL');
+    if (uraPlu && jupSn && dailyMoon.length > 0) {
+      expect(uraPlu.hierarchyWeight).toBeGreaterThan(dailyMoon[0].hierarchyWeight);
+      expect(jupSn.hierarchyWeight).toBeGreaterThan(dailyMoon[0].hierarchyWeight);
+    }
+
+    // Scan 72 hours in 1-hour steps to verify Void-of-Course Moon transitions cleanly near sign boundaries
+    let sawVoc = false;
+    let sawActive = false;
+    const startMs = new Date('2026-11-25T00:00:00Z').getTime();
+    for (let h = 0; h <= 72; h++) {
+      const s = computeEphemerisSnapshot(new Date(startMs + h * 3_600_000), {
+        includeRibbons: false,
+      });
+      if (s.lunar.isVoidOfCourse) {
+        sawVoc = true;
+        expect(s.lunar.vocHoursRemaining).not.toBeNull();
+      } else {
+        sawActive = true;
+      }
+    }
+    expect(sawVoc).toBe(true);
+    expect(sawActive).toBe(true);
+  });
 });

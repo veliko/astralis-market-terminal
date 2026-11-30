@@ -27,7 +27,7 @@ interface MarketBriefingProps {
   onJumpToDate: (date: Date) => void;
 }
 
-type SortKey = 'ORB' | 'TYPE' | 'STATE' | 'TIER';
+type SortKey = 'HIERARCHY' | 'ORB' | 'TYPE' | 'STATE';
 type RadarCategoryFilter = 'ALL' | 'STATION' | 'EXACT_ASPECT' | 'ECLIPSE' | 'SIGN_INGRESS';
 
 const TONE_STYLES: Record<
@@ -56,24 +56,25 @@ const TONE_STYLES: Record<
   },
 };
 
-const TIER_RANK: Record<ActiveAspect['tier'], number> = {
-  SECULAR_MACRO: 0,
-  TACTICAL_REGIME: 1,
-  INTRADAY_TRIGGER: 2,
-};
-
-const TIER_LABELS: Record<ActiveAspect['tier'], { label: string; style: string }> = {
-  SECULAR_MACRO: {
-    label: 'SECULAR MACRO',
-    style: 'border-[#C8A45D]/50 bg-[#C8A45D]/15 text-[#F3DC9F]',
+const SCALE_STYLES: Record<
+  ActiveAspect['influenceScale'],
+  { badge: string; cardAccent: string }
+> = {
+  GRAND: {
+    badge: 'border-cyan-400/55 bg-cyan-500/15 text-cyan-200',
+    cardAccent: 'border-l-2 border-l-cyan-400',
   },
-  TACTICAL_REGIME: {
-    label: 'TACTICAL REGIME',
-    style: 'border-sky-500/40 bg-sky-500/15 text-sky-200',
+  CYCLICAL: {
+    badge: 'border-[#C8A45D]/65 bg-[#C8A45D]/20 text-[#F3DC9F]',
+    cardAccent: 'border-l-2 border-l-[#E3C582]',
   },
-  INTRADAY_TRIGGER: {
-    label: 'SHORT-TERM SPARK',
-    style: 'border-slate-600/60 bg-slate-800/70 text-slate-300',
+  SWING: {
+    badge: 'border-sky-500/45 bg-sky-500/15 text-sky-200',
+    cardAccent: 'border-l-2 border-l-sky-500/70',
+  },
+  DAILY: {
+    badge: 'border-slate-700 bg-slate-800/70 text-slate-400',
+    cardAccent: 'border-l-2 border-l-slate-700 opacity-80',
   },
 };
 
@@ -86,7 +87,7 @@ export const MarketBriefing: React.FC<MarketBriefingProps> = ({
   onSelectBody,
   onJumpToDate,
 }) => {
-  const [sortKey, setSortKey] = useState<SortKey>('ORB');
+  const [sortKey, setSortKey] = useState<SortKey>('HIERARCHY');
   const [sortAsc, setSortAsc] = useState(true);
   const [tableHardOnly, setTableHardOnly] = useState(false);
   const [tableApplyingOnly, setTableApplyingOnly] = useState(false);
@@ -114,6 +115,9 @@ export const MarketBriefing: React.FC<MarketBriefingProps> = ({
     return [...filtered].sort((a, b) => {
       let cmp = 0;
       switch (sortKey) {
+        case 'HIERARCHY':
+          cmp = b.hierarchyWeight - a.hierarchyWeight || a.orb - b.orb;
+          break;
         case 'ORB':
           cmp = a.orb - b.orb;
           break;
@@ -122,9 +126,6 @@ export const MarketBriefing: React.FC<MarketBriefingProps> = ({
           break;
         case 'STATE':
           cmp = a.state.localeCompare(b.state) || a.orb - b.orb;
-          break;
-        case 'TIER':
-          cmp = TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.orb - b.orb;
           break;
       }
       return sortAsc ? cmp : -cmp;
@@ -322,6 +323,14 @@ export const MarketBriefing: React.FC<MarketBriefingProps> = ({
                       <span className="truncate">{b.name}</span>
                     </span>
                     <div className="flex items-center gap-1 shrink-0">
+                      <span className="rounded bg-slate-800/80 px-1 py-[1px] font-mono-tabular text-[8.5px] text-slate-400">
+                        {b.horizonShort}
+                      </span>
+                      {b.id === 'Moon' && snapshot.lunar.isVoidOfCourse && !snapshot.lunar.eclipse && (
+                        <span className="rounded bg-slate-800 px-1 py-[1px] font-mono-tabular text-[8.5px] font-semibold text-slate-400 border border-slate-700">
+                          VOC
+                        </span>
+                      )}
                       {b.stationState !== 'NONE' ? (
                         <span className="rounded bg-rose-500/25 px-1.5 py-[1px] font-mono-tabular text-[9px] font-bold text-rose-300 border border-rose-500/45">
                           {b.stationState}
@@ -425,10 +434,10 @@ export const MarketBriefing: React.FC<MarketBriefingProps> = ({
               <span className="text-slate-500 mr-1">SORT BY:</span>
               {(
                 [
+                  { key: 'HIERARCHY', label: 'Impact Tier' },
                   { key: 'ORB', label: 'Exact Orb' },
                   { key: 'TYPE', label: 'Aspect' },
                   { key: 'STATE', label: 'State' },
-                  { key: 'TIER', label: 'Horizon' },
                 ] as Array<{ key: SortKey; label: string }>
               ).map((s) => (
                 <button
@@ -457,11 +466,11 @@ export const MarketBriefing: React.FC<MarketBriefingProps> = ({
               {sortedAspects.map((asp) => {
                 const bA = snapshot.bodies[asp.bodyA];
                 const bB = snapshot.bodies[asp.bodyB];
-                const tierMeta = TIER_LABELS[asp.tier];
+                const scaleStyle = SCALE_STYLES[asp.influenceScale];
                 return (
                   <div
                     key={asp.id}
-                    className="rounded-md border border-slate-800/85 bg-[#090D15] p-3.5 hover:border-slate-700 transition-colors"
+                    className={`rounded-md border border-slate-800/85 bg-[#090D15] p-3.5 hover:border-slate-700 transition-colors ${scaleStyle.cardAccent}`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -517,6 +526,11 @@ export const MarketBriefing: React.FC<MarketBriefingProps> = ({
 
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span
+                        className={`inline-block rounded border px-2 py-0.5 font-mono-tabular text-[9.5px] font-bold uppercase ${scaleStyle.badge}`}
+                      >
+                        {asp.impactDurationLabel}
+                      </span>
+                      <span
                         className={`inline-block rounded px-2 py-0.5 font-mono-tabular text-[9.5px] font-bold ${
                           asp.state === 'APPLYING'
                             ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
@@ -524,11 +538,6 @@ export const MarketBriefing: React.FC<MarketBriefingProps> = ({
                         }`}
                       >
                         {asp.state}
-                      </span>
-                      <span
-                        className={`inline-block rounded border px-2 py-0.5 font-mono-tabular text-[9.5px] font-semibold ${tierMeta.style}`}
-                      >
-                        {tierMeta.label}
                       </span>
                     </div>
 

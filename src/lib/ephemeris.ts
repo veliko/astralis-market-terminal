@@ -36,6 +36,8 @@ export type AspectHorizonTier =
   | 'TACTICAL_REGIME'
   | 'INTRADAY_TRIGGER';
 
+export type InfluenceScale = 'GRAND' | 'CYCLICAL' | 'SWING' | 'DAILY';
+
 export interface ZodiacSignInfo {
   index: number;
   name: string;
@@ -65,6 +67,8 @@ export interface BodyMeta {
   name: string;
   glyph: string;
   tier: TimeframeTier;
+  influenceScale: InfluenceScale;
+  horizonShort: string;
   tierLabel: string;
   trackRadius: number;
   helioTrackRadius: number;
@@ -82,10 +86,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Moon',
     glyph: '☽',
     tier: 'INNER',
+    influenceScale: 'DAILY',
+    horizonShort: '1–2D',
     tierLabel: 'Intraday / Liquidity Pivot',
     trackRadius: 4.5,
     helioTrackRadius: 5.7,
-    sphereRadius: 0.24,
+    sphereRadius: 0.22,
     color: '#D8E2F0',
     accentColor: '#94A3B8',
     isRetroCapable: false,
@@ -97,10 +103,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Mercury',
     glyph: '☿',
     tier: 'INNER',
+    influenceScale: 'DAILY',
+    horizonShort: '3–10D',
     tierLabel: 'Short-Term / Comms & Tape',
     trackRadius: 5.8,
     helioTrackRadius: 3.1,
-    sphereRadius: 0.25,
+    sphereRadius: 0.24,
     color: '#7DD3FC',
     accentColor: '#38BDF8',
     isRetroCapable: true,
@@ -112,7 +120,9 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Venus',
     glyph: '♀',
     tier: 'INNER',
-    tierLabel: 'Tactical / Valuation & Credit',
+    influenceScale: 'SWING',
+    horizonShort: '2–6W',
+    tierLabel: 'Swing / Valuation & Credit',
     trackRadius: 7.2,
     helioTrackRadius: 4.2,
     sphereRadius: 0.31,
@@ -127,10 +137,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Sun',
     glyph: '☉',
     tier: 'INNER',
-    tierLabel: 'Daily / Seasonal Spotlight',
+    influenceScale: 'SWING',
+    horizonShort: '2–4W',
+    tierLabel: 'Seasonal / Swing Spotlight',
     trackRadius: 8.7,
     helioTrackRadius: 0,
-    sphereRadius: 0.44,
+    sphereRadius: 0.42,
     color: '#FBBF24',
     accentColor: '#F59E0B',
     isRetroCapable: false,
@@ -142,10 +154,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Mars',
     glyph: '♂',
     tier: 'MIDDLE',
-    tierLabel: 'Multi-Month / Trend Traction',
+    influenceScale: 'SWING',
+    horizonShort: '3–8W',
+    tierLabel: 'Swing / Momentum Traction',
     trackRadius: 10.8,
     helioTrackRadius: 7.4,
-    sphereRadius: 0.33,
+    sphereRadius: 0.34,
     color: '#F87171',
     accentColor: '#EF4444',
     isRetroCapable: true,
@@ -157,10 +171,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Jupiter',
     glyph: '♃',
     tier: 'MIDDLE',
-    tierLabel: 'Quarterly / Liquidity & Multiples',
+    influenceScale: 'CYCLICAL',
+    horizonShort: '6–12M',
+    tierLabel: 'Cyclical / Liquidity & Multiples',
     trackRadius: 12.5,
     helioTrackRadius: 10.5,
-    sphereRadius: 0.46,
+    sphereRadius: 0.48,
     color: '#E3C582',
     accentColor: '#C8A45D',
     isRetroCapable: true,
@@ -172,10 +188,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Saturn',
     glyph: '♄',
     tier: 'MIDDLE',
-    tierLabel: 'Multi-Quarter / Credit & Floor',
+    influenceScale: 'CYCLICAL',
+    horizonShort: '6–18M',
+    tierLabel: 'Cyclical / Credit & Floor',
     trackRadius: 14.2,
     helioTrackRadius: 13.0,
-    sphereRadius: 0.4,
+    sphereRadius: 0.42,
     color: '#D6B88A',
     accentColor: '#A38350',
     isRetroCapable: true,
@@ -187,10 +205,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'North Node',
     glyph: '☊',
     tier: 'MIDDLE',
-    tierLabel: 'Nodal / Capital Inflow Vector',
+    influenceScale: 'CYCLICAL',
+    horizonShort: '3–6M+',
+    tierLabel: 'Cyclical Nodal / Capital Inflow Vector',
     trackRadius: 15.6,
     helioTrackRadius: 15.6,
-    sphereRadius: 0.28,
+    sphereRadius: 0.32,
     color: '#34D399',
     accentColor: '#10B981',
     isRetroCapable: false,
@@ -202,10 +222,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'South Node',
     glyph: '☋',
     tier: 'MIDDLE',
-    tierLabel: 'Nodal / Leverage & Valuation Drain',
+    influenceScale: 'CYCLICAL',
+    horizonShort: '3–6M+',
+    tierLabel: 'Cyclical Nodal / Leverage & Valuation Drain',
     trackRadius: 15.6,
     helioTrackRadius: 15.6,
-    sphereRadius: 0.28,
+    sphereRadius: 0.32,
     color: '#FB7185',
     accentColor: '#E11D48',
     isRetroCapable: false,
@@ -217,10 +239,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Uranus',
     glyph: '♅',
     tier: 'OUTER',
-    tierLabel: 'Secular / Tech Shock & Convexity',
+    influenceScale: 'GRAND',
+    horizonShort: '1–5Y',
+    tierLabel: 'Grand Secular / Tech Shock & Convexity',
     trackRadius: 17.3,
     helioTrackRadius: 15.8,
-    sphereRadius: 0.36,
+    sphereRadius: 0.41,
     color: '#22D3EE',
     accentColor: '#06B6D4',
     isRetroCapable: true,
@@ -232,10 +256,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Neptune',
     glyph: '♆',
     tier: 'OUTER',
-    tierLabel: 'Secular / Liquidity Narrative',
+    influenceScale: 'GRAND',
+    horizonShort: '2–7Y',
+    tierLabel: 'Grand Secular / Liquidity Narrative',
     trackRadius: 18.9,
     helioTrackRadius: 18.0,
-    sphereRadius: 0.35,
+    sphereRadius: 0.4,
     color: '#60A5FA',
     accentColor: '#3B82F6',
     isRetroCapable: true,
@@ -247,10 +273,12 @@ export const BODY_DEFINITIONS: readonly BodyMeta[] = [
     name: 'Pluto',
     glyph: '♇',
     tier: 'OUTER',
-    tierLabel: 'Secular / Sovereign & Debt Regime',
+    influenceScale: 'GRAND',
+    horizonShort: '3–10Y',
+    tierLabel: 'Grand Secular / Sovereign & Debt Regime',
     trackRadius: 20.5,
     helioTrackRadius: 20.2,
-    sphereRadius: 0.3,
+    sphereRadius: 0.36,
     color: '#F43F5E',
     accentColor: '#BE123C',
     isRetroCapable: true,
@@ -321,6 +349,8 @@ export interface BodyTelemetry {
   name: string;
   glyph: string;
   tier: TimeframeTier;
+  influenceScale: InfluenceScale;
+  horizonShort: string;
   tierLabel: string;
   trackRadius: number;
   helioTrackRadius: number;
@@ -370,6 +400,9 @@ export interface ActiveAspect {
   isCriticalConjunction: boolean;
   state: AspectMotionState;
   tier: AspectHorizonTier;
+  influenceScale: InfluenceScale;
+  impactDurationLabel: string;
+  hierarchyWeight: number;
   color: string;
   marketImplication: string;
 }
@@ -391,6 +424,11 @@ export interface LunarPhaseTelemetry {
   isFullMoonWindow: boolean;
   nodeProximityDeg: number;
   eclipse: EclipseAlert | null;
+  isVoidOfCourse: boolean;
+  vocHoursRemaining: number | null;
+  hoursToNextSign: number;
+  nextSignShort: string;
+  nextSignGlyph: string;
 }
 
 export interface EphemerisSnapshot {
@@ -1111,15 +1149,113 @@ const ASPECT_SPECS: readonly AspectSpec[] = [
   },
 ] as const;
 
-function classifyAspectHorizon(a: BodyMeta, b: BodyMeta): AspectHorizonTier {
-  const fastIds: BodyId[] = ['Moon', 'Sun', 'Mercury'];
-  if (fastIds.includes(a.id) || fastIds.includes(b.id)) {
-    return 'INTRADAY_TRIGGER';
+const GRAND_IDS = new Set<BodyId>(['Uranus', 'Neptune', 'Pluto']);
+const CYCLICAL_GIANTS = new Set<BodyId>(['Jupiter', 'Saturn']);
+
+function classifyAspectScaleAndHorizon(
+  a: BodyMeta,
+  b: BodyMeta,
+  bodyA: BodyTelemetry,
+  bodyB: BodyTelemetry,
+  spec: AspectSpec,
+  intensity: number,
+  eclipse: EclipseAlert | null,
+): {
+  tier: AspectHorizonTier;
+  influenceScale: InfluenceScale;
+  impactDurationLabel: string;
+  hierarchyWeight: number;
+} {
+  const isSunMoonPair =
+    (a.id === 'Sun' && b.id === 'Moon') || (a.id === 'Moon' && b.id === 'Sun');
+
+  // Active Solar/Lunar Eclipse upgrades Sun-Moon syzygy to a 3–6M Cyclical Macro Catalyst
+  if (
+    eclipse &&
+    isSunMoonPair &&
+    (spec.type === 'CONJUNCTION' || spec.type === 'OPPOSITION')
+  ) {
+    return {
+      tier: 'SECULAR_MACRO',
+      influenceScale: 'CYCLICAL',
+      impactDurationLabel: '3–6M Eclipse',
+      hierarchyWeight: Math.round(90 + intensity * 10),
+    };
   }
-  if (a.id === 'Venus' || b.id === 'Venus' || a.id === 'Mars' || b.id === 'Mars') {
-    return 'TACTICAL_REGIME';
+
+  // Tier 1: GRAND SECULAR (1–5Y+) — Outer giants with each other or with Jupiter/Saturn
+  const aGrand = GRAND_IDS.has(a.id);
+  const bGrand = GRAND_IDS.has(b.id);
+  if (
+    (aGrand && bGrand) ||
+    (aGrand && CYCLICAL_GIANTS.has(b.id)) ||
+    (bGrand && CYCLICAL_GIANTS.has(a.id))
+  ) {
+    return {
+      tier: 'SECULAR_MACRO',
+      influenceScale: 'GRAND',
+      impactDurationLabel: aGrand && bGrand ? '3–7Y Grand' : '1–3Y Grand',
+      hierarchyWeight: Math.round(86 + intensity * 14),
+    };
   }
-  return 'SECULAR_MACRO';
+
+  // Tier 2: CYCLICAL / QUARTERLY & NODAL (3–12M) — Jupiter-Saturn, or Nodes with Macro/Swing bodies
+  const hasNode = a.isNode || b.isNode;
+  const hasMoon = a.id === 'Moon' || b.id === 'Moon';
+  const hasMercuryDirect =
+    (a.id === 'Mercury' && !bodyA.isRetrograde && bodyA.stationState === 'NONE') ||
+    (b.id === 'Mercury' && !bodyB.isRetrograde && bodyB.stationState === 'NONE');
+
+  if (CYCLICAL_GIANTS.has(a.id) && CYCLICAL_GIANTS.has(b.id)) {
+    return {
+      tier: 'SECULAR_MACRO',
+      influenceScale: 'CYCLICAL',
+      impactDurationLabel: '6–12M Cyclical',
+      hierarchyWeight: Math.round(74 + intensity * 14),
+    };
+  }
+
+  if (hasNode && !hasMoon && !hasMercuryDirect) {
+    const partnerIsSlow =
+      aGrand || bGrand || CYCLICAL_GIANTS.has(a.id) || CYCLICAL_GIANTS.has(b.id);
+    return {
+      tier: partnerIsSlow ? 'SECULAR_MACRO' : 'TACTICAL_REGIME',
+      influenceScale: 'CYCLICAL',
+      impactDurationLabel: partnerIsSlow ? '6–12M Nodal' : '3–6M Nodal',
+      hierarchyWeight: Math.round((partnerIsSlow ? 76 : 68) + intensity * 14),
+    };
+  }
+
+  // Tier 3: SWING / TACTICAL (2–8W) — Mars, Venus, Sun-Macro, or Rx/Stationing Mercury (non-Moon)
+  if (!hasMoon) {
+    const hasMarsOrVenus =
+      a.id === 'Mars' || b.id === 'Mars' || a.id === 'Venus' || b.id === 'Venus';
+    const sunWithMacro =
+      (a.id === 'Sun' && (bGrand || CYCLICAL_GIANTS.has(b.id))) ||
+      (b.id === 'Sun' && (aGrand || CYCLICAL_GIANTS.has(a.id)));
+    const rxMercurySwing =
+      (a.id === 'Mercury' && (bodyA.isRetrograde || bodyA.stationState !== 'NONE')) ||
+      (b.id === 'Mercury' && (bodyB.isRetrograde || bodyB.stationState !== 'NONE'));
+
+    if (hasMarsOrVenus || sunWithMacro || rxMercurySwing) {
+      const stationBoost =
+        bodyA.stationState !== 'NONE' || bodyB.stationState !== 'NONE' ? 8 : 0;
+      return {
+        tier: sunWithMacro && !hasMarsOrVenus ? 'INTRADAY_TRIGGER' : 'TACTICAL_REGIME',
+        influenceScale: 'SWING',
+        impactDurationLabel: hasMarsOrVenus ? '3–8W Swing' : '2–4W Swing',
+        hierarchyWeight: Math.round(42 + stationBoost + intensity * 16),
+      };
+    }
+  }
+
+  // Tier 4: DAILY / INTRADAY (Hours–Days) — Lunar & fast Mercury/inner alignments
+  return {
+    tier: 'INTRADAY_TRIGGER',
+    influenceScale: 'DAILY',
+    impactDurationLabel: hasMoon ? '6–36H Lunar' : '2–5D Tape',
+    hierarchyWeight: Math.round((hasMoon ? 10 : 20) + intensity * 14),
+  };
 }
 
 function buildAspectMarketImplication(
@@ -1128,6 +1264,7 @@ function buildAspectMarketImplication(
   type: AspectType,
   state: AspectMotionState,
   orb: number,
+  eclipse?: EclipseAlert | null,
 ): string {
   const ids = new Set<BodyId>([a.id, b.id]);
   const pressureTag =
@@ -1137,8 +1274,15 @@ function buildAspectMarketImplication(
         : 'Applying — regime pressure building into exactness'
       : 'Separating — post-exact volatility releasing';
 
+  if (eclipse && ids.has('Sun') && ids.has('Moon')) {
+    const nodeLabel = eclipse.nearestNode === 'SouthNode' ? 'South Node' : 'North Node';
+    return `3–6 month ${eclipse.type === 'SOLAR_ECLIPSE' ? 'Solar' : 'Lunar'} Eclipse regime catalyst near ${nodeLabel} — structural liquidity & leadership repricing (${pressureTag}).`;
+  }
   if (ids.has('Jupiter') && ids.has('SouthNode') && type === 'CONJUNCTION') {
-    return `Excess multiple & leverage flush; crowded consensus growth audit (${pressureTag}).`;
+    return `3–6+ month excess multiple & leverage flush; crowded consensus growth audit (${pressureTag}).`;
+  }
+  if (ids.has('Sun') && (ids.has('SouthNode') || ids.has('NorthNode'))) {
+    return `3–6 month nodal eclipse-season inflection vector (${pressureTag}).`;
   }
   if (ids.has('Jupiter') && ids.has('Saturn')) {
     if (type === 'TRINE' || type === 'SEXTILE') {
@@ -1156,7 +1300,7 @@ function buildAspectMarketImplication(
     return `Secular technology, compute capex & structural liquidity regime tailwind (${pressureTag}).`;
   }
   if ((ids.has('Sun') || ids.has('Mercury')) && (ids.has('Uranus') || ids.has('Pluto'))) {
-    return `24–72h acute headline/rate volatility spark (${pressureTag}).`;
+    return `Acute headline/rate volatility spark against secular outer-planet backdrop (${pressureTag}).`;
   }
   if (ids.has('Mars') && (ids.has('Saturn') || ids.has('Pluto') || ids.has('Uranus'))) {
     return type === 'TRINE' || type === 'SEXTILE'
@@ -1186,6 +1330,7 @@ function buildAspectMarketImplication(
 export function computeActiveAspects(
   bodies: Record<BodyId, BodyTelemetry>,
   date: Date,
+  eclipse: EclipseAlert | null = null,
 ): ActiveAspect[] {
   const futureDate = new Date(date.getTime() + 6 * MS_PER_HOUR);
   const futureLons: Partial<Record<BodyId, number>> = {};
@@ -1228,6 +1373,15 @@ export function computeActiveAspects(
             spec.type === 'CONJUNCTION' &&
             (criticalConjBodies.has(metaA.id) || criticalConjBodies.has(metaB.id));
           const color = isCriticalConjunction ? '#FB7185' : spec.color;
+          const scaleMeta = classifyAspectScaleAndHorizon(
+            metaA,
+            metaB,
+            bodyA,
+            bodyB,
+            spec,
+            intensity,
+            eclipse,
+          );
 
           aspects.push({
             id: `${metaA.id}-${metaB.id}-${spec.type}`,
@@ -1244,7 +1398,10 @@ export function computeActiveAspects(
             isHard: spec.isHard,
             isCriticalConjunction,
             state,
-            tier: classifyAspectHorizon(metaA, metaB),
+            tier: scaleMeta.tier,
+            influenceScale: scaleMeta.influenceScale,
+            impactDurationLabel: scaleMeta.impactDurationLabel,
+            hierarchyWeight: scaleMeta.hierarchyWeight,
             color,
             marketImplication: buildAspectMarketImplication(
               metaA,
@@ -1252,6 +1409,7 @@ export function computeActiveAspects(
               spec.type,
               state,
               orbNow,
+              eclipse,
             ),
           });
           break;
@@ -1264,14 +1422,78 @@ export function computeActiveAspects(
   return aspects.sort((a, b) => a.orb - b.orb);
 }
 
+const PTOLEMAIC_FORWARD_PHASES = [
+  60, 90, 120, 180, 240, 270, 300, 360, 420, 450, 480,
+] as const;
+
+const VOC_PLANETS: readonly BodyId[] = [
+  'Sun',
+  'Mercury',
+  'Venus',
+  'Mars',
+  'Jupiter',
+  'Saturn',
+  'Uranus',
+  'Neptune',
+  'Pluto',
+];
+
+function computeVoidOfCourseStatus(bodies?: Record<BodyId, BodyTelemetry>): {
+  isVoidOfCourse: boolean;
+  vocHoursRemaining: number | null;
+  hoursToNextSign: number;
+  nextSignShort: string;
+  nextSignGlyph: string;
+} {
+  if (!bodies) {
+    return {
+      isVoidOfCourse: false,
+      vocHoursRemaining: null,
+      hoursToNextSign: 24,
+      nextSignShort: 'ARI',
+      nextSignGlyph: '♈',
+    };
+  }
+  const moon = bodies.Moon;
+  const vMoon = Math.max(10.5, moon.degPerDay);
+  const degRemaining = Math.max(0, 30 - moon.degreeInSign);
+  const daysToIngress = degRemaining / vMoon;
+  const hoursToNextSign = daysToIngress * 24;
+  const nextSign = ZODIAC_SIGNS[(moon.signIndex + 1) % 12];
+
+  let hasApplyingBeforeIngress = false;
+  for (const pid of VOC_PLANETS) {
+    const p = bodies[pid];
+    const rel0 = normalizeDeg(moon.elon - p.elon);
+    const vRel = vMoon - p.degPerDay;
+    const relEnd = rel0 + vRel * daysToIngress;
+    for (const phase of PTOLEMAIC_FORWARD_PHASES) {
+      if (phase > rel0 + 0.02 && phase <= relEnd) {
+        hasApplyingBeforeIngress = true;
+        break;
+      }
+    }
+    if (hasApplyingBeforeIngress) break;
+  }
+
+  return {
+    isVoidOfCourse: !hasApplyingBeforeIngress,
+    vocHoursRemaining: !hasApplyingBeforeIngress ? hoursToNextSign : null,
+    hoursToNextSign,
+    nextSignShort: nextSign.short,
+    nextSignGlyph: nextSign.glyph,
+  };
+}
+
 /**
- * Compute Lunar Phase & Solar/Lunar Eclipse proximity (New/Full Moon within 18° of Nodes).
+ * Compute Lunar Phase, Void-of-Course (VOC) status & Solar/Lunar Eclipse proximity.
  */
 export function computeLunarAndEclipse(
   sunLon: number,
   moonLon: number,
   northNodeLon: number,
   southNodeLon: number,
+  bodies?: Record<BodyId, BodyTelemetry>,
 ): LunarPhaseTelemetry {
   const phaseAngle = normalizeDeg(moonLon - sunLon);
   const sunMoonSep = shortestAngularSeparation(sunLon, moonLon);
@@ -1321,6 +1543,8 @@ export function computeLunarAndEclipse(
     };
   }
 
+  const voc = computeVoidOfCourseStatus(bodies);
+
   return {
     phaseAngle,
     phaseName,
@@ -1329,6 +1553,7 @@ export function computeLunarAndEclipse(
     isFullMoonWindow,
     nodeProximityDeg,
     eclipse,
+    ...voc,
   };
 }
 
@@ -1361,11 +1586,22 @@ export function computeEphemerisSnapshot(
       occupiedAnareticSet.add(dms.signIndex);
     }
 
+    const dynamicScale: InfluenceScale =
+      meta.id === 'Mercury' && (isRetrograde || stationState !== 'NONE')
+        ? 'SWING'
+        : meta.influenceScale;
+    const dynamicHorizonShort =
+      meta.id === 'Mercury' && (isRetrograde || stationState !== 'NONE')
+        ? '2–4W Rx'
+        : meta.horizonShort;
+
     bodies[meta.id] = {
       id: meta.id,
       name: meta.name,
       glyph: meta.glyph,
       tier: meta.tier,
+      influenceScale: dynamicScale,
+      horizonShort: dynamicHorizonShort,
       tierLabel: meta.tierLabel,
       trackRadius: meta.trackRadius,
       helioTrackRadius: meta.helioTrackRadius,
@@ -1401,13 +1637,14 @@ export function computeEphemerisSnapshot(
   }
 
   const bodyList = BODY_DEFINITIONS.map((d) => bodies[d.id]);
-  const aspects = computeActiveAspects(bodies, date);
   const lunar = computeLunarAndEclipse(
     bodies.Sun.elon,
     bodies.Moon.elon,
     meanNodes.northNode,
     meanNodes.southNode,
+    bodies,
   );
+  const aspects = computeActiveAspects(bodies, date, lunar.eclipse);
 
   return {
     date,

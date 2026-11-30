@@ -2,10 +2,15 @@ import { Line, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import {
+  ChevronDown,
+  ChevronUp,
   Compass,
   Eye,
   Focus,
   Layers,
+  MousePointer2,
+  RotateCcw,
+  Touchpad,
   X,
 } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -20,11 +25,14 @@ import {
   type BodyId,
   type BodyTelemetry,
   type EphemerisSnapshot,
+  type InfluenceScale,
 } from '../lib/ephemeris';
 
 export type AspectFilterMode = 'ALL' | 'HARD_ONLY' | 'NONE';
 export type ViewCoordinateMode = 'GEOCENTRIC' | 'HELIOCENTRIC';
 export type LabelDensityMode = 'FULL' | 'COMPACT' | 'OFF';
+export type HorizonFloorFilter = 'ALL' | 'SWING_PLUS' | 'CYCLICAL_PLUS' | 'GRAND_ONLY';
+type PointerInputMode = 'TRACKPAD' | 'MOUSE';
 
 interface CelestialArena3DProps {
   snapshot: EphemerisSnapshot;
@@ -39,6 +47,22 @@ interface CelestialArena3DProps {
 
 const BEZEL_INNER = 22.0;
 const BEZEL_OUTER = 27.2;
+const ECLIPTIC_PLANE = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+const SCALE_RANK: Record<InfluenceScale, number> = {
+  GRAND: 3,
+  CYCLICAL: 2,
+  SWING: 1,
+  DAILY: 0,
+};
+
+const MIN_SCALE_FOR_FILTER: Record<HorizonFloorFilter, number> = {
+  ALL: 0,
+  SWING_PLUS: 1,
+  CYCLICAL_PLUS: 2,
+  GRAND_ONLY: 3,
+};
 
 /**
  * Convert ecliptic longitude (deg) + radius + ecliptic latitude (deg) into
@@ -128,99 +152,82 @@ function createZodiacBezelTexture(): THREE.CanvasTexture {
     ctx.beginPath();
     ctx.moveTo(cx + Math.cos(aStart) * rInnerPx, cy + Math.sin(aStart) * rInnerPx);
     ctx.lineTo(cx + Math.cos(aStart) * rOuterPx, cy + Math.sin(aStart) * rOuterPx);
-    ctx.strokeStyle = 'rgba(227, 197, 130, 0.72)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#D6B46C';
+    ctx.lineWidth = 3.2;
     ctx.stroke();
+
+    // Sign glyph & uppercase architectural label centered at +15°
+    const midAngle = elonToCanvasAngle(s * 30 + 15);
+    const rText = rMidDivider + (rOuterPx - rMidDivider) * 0.5;
+    const tx = cx + Math.cos(midAngle) * rText;
+    const ty = cy + Math.sin(midAngle) * rText;
+
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(midAngle + Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.fillStyle = '#F3DC9F';
+    ctx.font = 'bold 31px "Space Grotesk", sans-serif';
+    ctx.fillText(`${sign.glyph} ${sign.name.toUpperCase()}`, 0, 0);
+    ctx.restore();
   }
 
-  // Subtle brass Vernier track ring
+  // Mid-bezel hairline ring
   ctx.beginPath();
   ctx.arc(cx, cy, rMidDivider, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(200, 164, 93, 0.28)';
+  ctx.strokeStyle = 'rgba(200, 164, 93, 0.35)';
   ctx.lineWidth = 1.6;
   ctx.stroke();
 
-  // Draw 360 degree ticks (1°, 5°, 10°)
+  // Precision 1°, 5°, and 10° Vernier ticks + 10°/20° numerals
   for (let deg = 0; deg < 360; deg++) {
     const inSign = deg % 30;
     if (inSign === 0) continue;
-    const a = elonToCanvasAngle(deg);
+    const angle = elonToCanvasAngle(deg);
     const isTen = inSign % 10 === 0;
     const isFive = inSign % 5 === 0;
-    const isAnareticTick = inSign === 29;
-
-    const tickLen = isTen ? 26 : isFive ? 18 : 10;
-    const r0 = rInnerPx + 14;
-    const r1 = r0 + tickLen;
+    const tickLen = isTen ? 26 : isFive ? 17 : 9;
 
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-    ctx.strokeStyle = isAnareticTick
-      ? 'rgba(251, 113, 133, 0.88)'
-      : isTen
-        ? 'rgba(227, 197, 130, 0.75)'
-        : isFive
-          ? 'rgba(200, 164, 93, 0.50)'
-          : 'rgba(148, 163, 184, 0.25)';
-    ctx.lineWidth = isTen ? 2.4 : isFive ? 1.7 : 1.0;
+    ctx.moveTo(
+      cx + Math.cos(angle) * (rInnerPx + 13),
+      cy + Math.sin(angle) * (rInnerPx + 13),
+    );
+    ctx.lineTo(
+      cx + Math.cos(angle) * (rInnerPx + 13 + tickLen),
+      cy + Math.sin(angle) * (rInnerPx + 13 + tickLen),
+    );
+    ctx.strokeStyle = isTen
+      ? 'rgba(243, 220, 159, 0.90)'
+      : isFive
+        ? 'rgba(200, 164, 93, 0.65)'
+        : 'rgba(148, 163, 184, 0.34)';
+    ctx.lineWidth = isTen ? 2.4 : isFive ? 1.6 : 1.0;
     ctx.stroke();
 
     if (isTen) {
-      const rText = rInnerPx + 58;
-      const tx = cx + Math.cos(a) * rText;
-      const ty = cy + Math.sin(a) * rText;
+      const rNum = rInnerPx + 54;
+      const nx = cx + Math.cos(angle) * rNum;
+      const ny = cy + Math.sin(angle) * rNum;
       ctx.save();
-      ctx.translate(tx, ty);
-      let rot = a + Math.PI / 2;
-      if (Math.sin(a) > 0.15) rot += Math.PI;
-      ctx.rotate(rot);
-      ctx.font = '600 16px "JetBrains Mono", monospace';
-      ctx.fillStyle = 'rgba(227, 197, 130, 0.80)';
+      ctx.translate(nx, ny);
+      ctx.rotate(angle + Math.PI / 2);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.80)';
+      ctx.font = '600 18px "JetBrains Mono", monospace';
       ctx.fillText(`${inSign}°`, 0, 0);
       ctx.restore();
     }
   }
 
-  // Draw Sign Glyph + Sign Name cleanly in the outer engraved band
-  for (let s = 0; s < 12; s++) {
-    const sign = ZODIAC_SIGNS[s];
-    const midAngle = elonToCanvasAngle(s * 30 + 15);
-    const rLabel = (rMidDivider + rOuterPx) * 0.51;
-    const lx = cx + Math.cos(midAngle) * rLabel;
-    const ly = cy + Math.sin(midAngle) * rLabel;
-
-    ctx.save();
-    ctx.translate(lx, ly);
-    let rot = midAngle + Math.PI / 2;
-    if (Math.sin(midAngle) > 0.15) {
-      rot += Math.PI;
-    }
-    ctx.rotate(rot);
-
-    ctx.font = '700 26px "Space Grotesk", sans-serif';
-    ctx.fillStyle = '#F3DC9F';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`${sign.glyph}  ${sign.name.toUpperCase()}`, 0, 0);
-    ctx.restore();
-  }
-
-  for (const rad of [rInnerPx + 2, rOuterPx - 2]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-    ctx.strokeStyle = '#C8A45D';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 8;
-  texture.needsUpdate = true;
-  return texture;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function buildArcPoints(
@@ -256,7 +263,7 @@ interface ProjectedAnchor {
 /**
  * Zero-Portal 60fps 3D->2D Screen-Space HUD Projector.
  * Updates DOM badge transforms directly via refs inside `useFrame` without
- * creating separate ReactDOM roots or triggering React re-renders during OrbitControls drag.
+ * creating separate ReactDOM roots or triggering React re-renders during pan/zoom/orbit.
  */
 function ScreenSpaceProjector({
   anchors,
@@ -292,84 +299,316 @@ function ScreenSpaceProjector({
   return null;
 }
 
-function CameraRig({
+interface SafariGestureEvent extends Event {
+  scale: number;
+  clientX: number;
+  clientY: number;
+}
+
+/**
+ * Apple MacBook ProMotion Trackpad & Precision Camera Rig:
+ * - Two-finger trackpad glide (deltaX, deltaY): 1:1 natural 360° panning across the ecliptic plane
+ * - Two-finger pinch (ctrlKey wheel + Safari GestureEvent) or Cmd/Alt + scroll: cursor-anchored zoom
+ * - One-finger click-drag: 3D orbit/tilt (via OrbitControls)
+ * - Shift + drag / right-click drag: ecliptic plane pan (via OrbitControls)
+ * - Preset triggers: smooth damped glide to 3D Perspective, Top-Down, or Recenter (0,0,0)
+ */
+function TrackpadCameraRig({
   presetTrigger,
   controlsRef,
+  inputMode,
 }: {
-  presetTrigger: { mode: 'PERSPECTIVE' | 'TOPDOWN'; seq: number };
+  presetTrigger: { mode: 'PERSPECTIVE' | 'TOPDOWN' | 'RECENTER'; seq: number };
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
+  inputMode: PointerInputMode;
 }) {
-  const { camera, size } = useThree();
-  const targetPos = useRef<THREE.Vector3 | null>(null);
+  const { camera, size, gl } = useThree();
+  const targetCamPos = useRef<THREE.Vector3 | null>(null);
+  const targetLookAt = useRef<THREE.Vector3 | null>(null);
   const didInitRef = useRef(false);
+
+  // Zero-allocation trackpad velocity accumulators
+  const pendingPan = useRef(new THREE.Vector3());
+  const pendingLogZoom = useRef(0);
+  const zoomCursorNDC = useRef(new THREE.Vector2(0, 0));
+  const inSafariGesture = useRef(false);
+  const lastGestureScale = useRef(1);
+
+  const scratchRight = useMemo(() => new THREE.Vector3(), []);
+  const scratchForward = useMemo(() => new THREE.Vector3(), []);
+  const scratchStep = useMemo(() => new THREE.Vector3(), []);
+  const scratchNextTarget = useMemo(() => new THREE.Vector3(), []);
+  const scratchOffset = useMemo(() => new THREE.Vector3(), []);
+  const scratchHit = useMemo(() => new THREE.Vector3(), []);
+  const raycaster = useMemo(() => new THREE.Raycaster(), []);
 
   useEffect(() => {
     const aspect = Math.max(0.75, size.width / Math.max(1, size.height));
+    const scale = Math.max(1, 1.68 / aspect);
     if (!didInitRef.current) {
       didInitRef.current = true;
-      const scale = Math.max(1, 1.68 / aspect);
       camera.position.set(0, 31.5 * scale, 34.5 * scale);
       camera.updateProjectionMatrix();
       return;
     }
     if (presetTrigger.seq === 0) return;
+
+    pendingPan.current.set(0, 0, 0);
+    pendingLogZoom.current = 0;
+    targetLookAt.current = new THREE.Vector3(0, 0, 0);
+
     if (presetTrigger.mode === 'TOPDOWN') {
       const topY = 74 * Math.max(1, 1.05 / aspect);
-      targetPos.current = new THREE.Vector3(0, topY, 0.01);
+      targetCamPos.current = new THREE.Vector3(0, topY, 0.01);
+    } else if (presetTrigger.mode === 'RECENTER') {
+      const curControls = controlsRef.current;
+      if (curControls) {
+        // Preserve current viewing angle if user only wants to recenter, or restore comfortable distance
+        const curOffset = camera.position.clone().sub(curControls.target);
+        const clampedLen = THREE.MathUtils.clamp(curOffset.length(), 22, 78);
+        curOffset.setLength(clampedLen);
+        targetCamPos.current = curOffset;
+      } else {
+        targetCamPos.current = new THREE.Vector3(0, 31.5 * scale, 34.5 * scale);
+      }
     } else {
-      const scale = Math.max(1, 1.68 / aspect);
-      targetPos.current = new THREE.Vector3(0, 31.5 * scale, 34.5 * scale);
+      targetCamPos.current = new THREE.Vector3(0, 31.5 * scale, 34.5 * scale);
     }
-  }, [presetTrigger, size.width, size.height, camera]);
+  }, [presetTrigger, size.width, size.height, camera, controlsRef]);
+
+  useEffect(() => {
+    const dom = gl.domElement;
+
+    const updateCursorNDC = (clientX: number, clientY: number) => {
+      const rect = dom.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        zoomCursorNDC.current.set(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1,
+        );
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      // Cancel any active preset animation immediately when user touches trackpad
+      targetCamPos.current = null;
+      targetLookAt.current = null;
+
+      updateCursorNDC(e.clientX, e.clientY);
+
+      const modeMult = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+      const dx = e.deltaX * modeMult;
+      const dy = e.deltaY * modeMult;
+
+      const isPinchOrModZoom = e.ctrlKey || e.metaKey || e.altKey;
+      const isMouseWheelZoom = inputMode === 'MOUSE' && !e.shiftKey;
+
+      if (isPinchOrModZoom || isMouseWheelZoom) {
+        if (inSafariGesture.current && e.ctrlKey) return;
+        const zoomSens = e.ctrlKey ? 0.0105 : 0.0024;
+        const impulse = THREE.MathUtils.clamp(dy * zoomSens, -0.24, 0.24);
+        pendingLogZoom.current += impulse;
+        return;
+      }
+
+      // Two-finger MacBook Trackpad 360° Pan / Track along the ecliptic plane
+      const controls = controlsRef.current;
+      const dist = controls
+        ? camera.position.distanceTo(controls.target)
+        : camera.position.length();
+      const panScale = Math.max(0.004, dist * 0.00145);
+
+      // Singularity-free horizontal basis from camera.matrixWorld column 0 (screen right)
+      scratchRight.setFromMatrixColumn(camera.matrixWorld, 0);
+      scratchRight.y = 0;
+      if (scratchRight.lengthSq() < 1e-6) {
+        scratchRight.set(1, 0, 0);
+      } else {
+        scratchRight.normalize();
+      }
+      // Screen-up projected onto ecliptic floor: WORLD_UP x rightXZ
+      scratchForward.crossVectors(WORLD_UP, scratchRight).normalize();
+
+      pendingPan.current.addScaledVector(scratchRight, dx * panScale);
+      pendingPan.current.addScaledVector(scratchForward, -dy * panScale);
+    };
+
+    const onGestureStart = (ev: Event) => {
+      const e = ev as SafariGestureEvent;
+      e.preventDefault();
+      inSafariGesture.current = true;
+      lastGestureScale.current = e.scale || 1;
+      targetCamPos.current = null;
+      targetLookAt.current = null;
+      updateCursorNDC(e.clientX, e.clientY);
+    };
+
+    const onGestureChange = (ev: Event) => {
+      const e = ev as SafariGestureEvent;
+      e.preventDefault();
+      updateCursorNDC(e.clientX, e.clientY);
+      const curScale = Math.max(0.05, e.scale || 1);
+      const ratio = lastGestureScale.current / curScale;
+      lastGestureScale.current = curScale;
+      pendingLogZoom.current += THREE.MathUtils.clamp(Math.log(ratio), -0.24, 0.24);
+    };
+
+    const onGestureEnd = (ev: Event) => {
+      ev.preventDefault();
+      inSafariGesture.current = false;
+    };
+
+    dom.addEventListener('wheel', onWheel, { passive: false });
+    dom.addEventListener('gesturestart', onGestureStart, { passive: false });
+    dom.addEventListener('gesturechange', onGestureChange, { passive: false });
+    dom.addEventListener('gestureend', onGestureEnd, { passive: false });
+
+    return () => {
+      dom.removeEventListener('wheel', onWheel);
+      dom.removeEventListener('gesturestart', onGestureStart);
+      dom.removeEventListener('gesturechange', onGestureChange);
+      dom.removeEventListener('gestureend', onGestureEnd);
+    };
+  }, [gl, camera, controlsRef, inputMode, scratchRight, scratchForward]);
 
   useFrame((_, delta) => {
-    if (!targetPos.current) return;
-    camera.position.lerp(targetPos.current, Math.min(1, delta * 5.5));
-    if (controlsRef.current) {
-      controlsRef.current.target.lerp(
-        new THREE.Vector3(0, 0, 0),
-        Math.min(1, delta * 6),
-      );
-      controlsRef.current.update();
+    const controls = controlsRef.current;
+    const dt = Math.min(0.1, delta);
+
+    if (targetCamPos.current) {
+      camera.position.lerp(targetCamPos.current, Math.min(1, dt * 6.0));
+      if (controls && targetLookAt.current) {
+        controls.target.lerp(targetLookAt.current, Math.min(1, dt * 6.5));
+        controls.update();
+      }
+      if (
+        camera.position.distanceTo(targetCamPos.current) < 0.12 &&
+        (!controls || !targetLookAt.current || controls.target.distanceTo(targetLookAt.current) < 0.08)
+      ) {
+        targetCamPos.current = null;
+        targetLookAt.current = null;
+      }
+      return;
     }
-    if (camera.position.distanceTo(targetPos.current) < 0.15) {
-      targetPos.current = null;
+
+    if (!controls) return;
+
+    // 1. Critically-damped two-finger Pan application
+    if (pendingPan.current.lengthSq() > 1e-7) {
+      const alpha = 1 - Math.exp(-dt * 28);
+      scratchStep.copy(pendingPan.current).multiplyScalar(alpha);
+      pendingPan.current.sub(scratchStep);
+
+      scratchNextTarget.copy(controls.target).add(scratchStep);
+      const r = Math.hypot(scratchNextTarget.x, scratchNextTarget.z);
+      const maxPanR = 28.5;
+      if (r > maxPanR) {
+        scratchNextTarget.x *= maxPanR / r;
+        scratchNextTarget.z *= maxPanR / r;
+        scratchStep.copy(scratchNextTarget).sub(controls.target);
+      }
+
+      controls.target.add(scratchStep);
+      camera.position.add(scratchStep);
+      controls.update();
+    }
+
+    // 2. Critically-damped cursor-anchored Pinch / Modifier Zoom
+    if (Math.abs(pendingLogZoom.current) > 1e-5) {
+      const alpha = 1 - Math.exp(-dt * 24);
+      const dLog = pendingLogZoom.current * alpha;
+      pendingLogZoom.current -= dLog;
+
+      scratchOffset.copy(camera.position).sub(controls.target);
+      const curDist = scratchOffset.length();
+      const nextDist = THREE.MathUtils.clamp(curDist * Math.exp(dLog), 4.8, 104);
+      const scaleRatio = nextDist / Math.max(0.001, curDist);
+
+      // Glide target toward hovered ecliptic point when zooming in
+      if (dLog < 0 && curDist > 5.2) {
+        raycaster.setFromCamera(zoomCursorNDC.current, camera);
+        if (raycaster.ray.intersectPlane(ECLIPTIC_PLANE, scratchHit)) {
+          const pull = (1 - scaleRatio) * 0.58;
+          scratchStep.copy(scratchHit).sub(controls.target).multiplyScalar(pull);
+          scratchStep.y = 0;
+          controls.target.add(scratchStep);
+          const tr = Math.hypot(controls.target.x, controls.target.z);
+          if (tr > 28.5) {
+            controls.target.x *= 28.5 / tr;
+            controls.target.z *= 28.5 / tr;
+          }
+        }
+      }
+
+      scratchOffset.multiplyScalar(scaleRatio);
+      camera.position.copy(controls.target).add(scratchOffset);
+      controls.update();
     }
   });
 
   return null;
 }
 
+/**
+ * 4-Tier Stratified 3D Aspect Chord Architecture:
+ * - GRAND (1–5Y+): High vaulted arch, dual-layer halo + thick core beam, dual energy pulses
+ * - CYCLICAL (3–12M / Nodal / Eclipse): Elevated structural arch, bold solid beam + pulse
+ * - SWING (2–8W): Mid-height crisp tactical chord
+ * - DAILY (Hours–Days / Lunar): Flat floor hairline dashed thread, zero clutter pulses
+ */
 function AspectBeam3D({
   aspect,
   posA,
   posB,
   dimmed,
+  isFocusedBodyAspect,
 }: {
   aspect: ActiveAspect;
   posA: [number, number, number];
   posB: [number, number, number];
   dimmed: boolean;
+  isFocusedBodyAspect: boolean;
 }) {
   const pulseARef = useRef<THREE.Mesh>(null);
   const pulseBRef = useRef<THREE.Mesh>(null);
+  const scale = aspect.influenceScale;
 
   const { curve, points } = useMemo(() => {
     const vA = new THREE.Vector3(...posA);
     const vB = new THREE.Vector3(...posB);
     const mid = vA.clone().add(vB).multiplyScalar(0.5);
     const chordDist = vA.distanceTo(vB);
-    mid.y += Math.min(1.35, 0.18 + chordDist * 0.032);
+
+    // Stratified vault height so Grand & Cyclical arches tower cleanly above Daily floor threads
+    const archPeak =
+      scale === 'GRAND'
+        ? Math.min(2.6, 0.55 + chordDist * 0.058)
+        : scale === 'CYCLICAL'
+          ? Math.min(1.85, 0.36 + chordDist * 0.044)
+          : scale === 'SWING'
+            ? Math.min(1.0, 0.16 + chordDist * 0.024)
+            : 0.06;
+
+    mid.y += archPeak;
     const qCurve = new THREE.QuadraticBezierCurve3(vA, mid, vB);
     const sampled = qCurve
-      .getPoints(36)
+      .getPoints(scale === 'DAILY' ? 20 : 38)
       .map((p) => [p.x, p.y, p.z] as [number, number, number]);
     return { curve: qCurve, points: sampled };
-  }, [posA, posB]);
+  }, [posA, posB, scale]);
+
+  const showPulses =
+    !dimmed &&
+    (scale === 'GRAND' ||
+      scale === 'CYCLICAL' ||
+      (scale === 'SWING' && aspect.intensity > 0.35 && aspect.state === 'APPLYING') ||
+      isFocusedBodyAspect);
 
   useFrame(({ clock }) => {
-    if (dimmed) return;
-    const t = (clock.getElapsedTime() * (0.38 + aspect.intensity * 0.45)) % 1;
+    if (!showPulses) return;
+    const speed = scale === 'GRAND' ? 0.28 : scale === 'CYCLICAL' ? 0.38 : 0.5;
+    const t = (clock.getElapsedTime() * (speed + aspect.intensity * 0.35)) % 1;
     const u1 = aspect.state === 'APPLYING' ? t * 0.5 : 0.5 - t * 0.5;
     const u2 = aspect.state === 'APPLYING' ? 1 - t * 0.5 : 0.5 + t * 0.5;
 
@@ -381,23 +620,63 @@ function AspectBeam3D({
     }
   });
 
-  const baseOpacity = dimmed
-    ? 0.06
-    : Math.min(0.96, 0.22 + aspect.intensity * 0.76);
-  const lineWidth = dimmed
-    ? 0.7
-    : 1.1 + aspect.intensity * (aspect.isHard ? 2.8 : 2.0);
+  // Strict visual weight hierarchy across the 4 timeframes
+  let lineWidth = 1.0;
+  let baseOpacity = 0.25;
+  let glowWidth = 0;
+
+  if (dimmed) {
+    lineWidth = 0.55;
+    baseOpacity = 0.045;
+  } else if (scale === 'GRAND') {
+    lineWidth = 2.8 + aspect.intensity * 2.4;
+    baseOpacity = Math.min(0.98, 0.58 + aspect.intensity * 0.42);
+    glowWidth = lineWidth * 2.3;
+  } else if (scale === 'CYCLICAL') {
+    lineWidth = 2.1 + aspect.intensity * 2.0;
+    baseOpacity = Math.min(0.95, 0.46 + aspect.intensity * 0.48);
+    glowWidth = aspect.isHard || aspect.isCriticalConjunction ? lineWidth * 2.0 : 0;
+  } else if (scale === 'SWING') {
+    lineWidth = 1.15 + aspect.intensity * 1.25;
+    baseOpacity = Math.min(0.74, 0.24 + aspect.intensity * 0.46);
+  } else {
+    // DAILY / Lunar transient: whispered fine dashed chord unless explicitly inspecting body
+    lineWidth = isFocusedBodyAspect ? 1.35 : 0.7 + aspect.intensity * 0.4;
+    baseOpacity = isFocusedBodyAspect
+      ? 0.62
+      : Math.min(0.26, 0.09 + aspect.intensity * 0.17);
+  }
+
+  const isDashedDaily = scale === 'DAILY' && !isFocusedBodyAspect;
+  const pulseRadius =
+    scale === 'GRAND'
+      ? 0.14 + aspect.intensity * 0.09
+      : scale === 'CYCLICAL'
+        ? 0.11 + aspect.intensity * 0.08
+        : 0.08 + aspect.intensity * 0.05;
 
   return (
     <group>
+      {glowWidth > 0 && !dimmed && (
+        <Line
+          points={points}
+          color={aspect.color}
+          lineWidth={glowWidth}
+          transparent
+          opacity={baseOpacity * 0.24}
+        />
+      )}
       <Line
         points={points}
         color={aspect.color}
         lineWidth={lineWidth}
+        dashed={isDashedDaily}
+        dashSize={0.35}
+        gapSize={0.28}
         transparent
         opacity={baseOpacity}
       />
-      {aspect.type === 'CONJUNCTION' && !dimmed && (
+      {aspect.type === 'CONJUNCTION' && !dimmed && scale !== 'DAILY' && (
         <mesh
           position={[
             (posA[0] + posB[0]) * 0.5,
@@ -406,33 +685,41 @@ function AspectBeam3D({
           ]}
           rotation={[-Math.PI / 2, 0, 0]}
         >
-          <ringGeometry args={[0.55, 0.85 + aspect.intensity * 0.35, 36]} />
+          <ringGeometry
+            args={[
+              scale === 'GRAND' ? 0.72 : 0.55,
+              (scale === 'GRAND' ? 1.15 : 0.88) + aspect.intensity * 0.35,
+              36,
+            ]}
+          />
           <meshBasicMaterial
             color={aspect.isCriticalConjunction ? '#FB7185' : '#FACC15'}
             transparent
-            opacity={0.35 + aspect.intensity * 0.5}
+            opacity={0.4 + aspect.intensity * 0.5}
             side={THREE.DoubleSide}
           />
         </mesh>
       )}
-      {!dimmed && aspect.intensity > 0.18 && (
+      {showPulses && (
         <>
           <mesh ref={pulseARef}>
-            <sphereGeometry args={[0.09 + aspect.intensity * 0.07, 10, 10]} />
+            <sphereGeometry args={[pulseRadius, 10, 10]} />
             <meshBasicMaterial
               color={aspect.color}
               transparent
               opacity={aspect.state === 'APPLYING' ? 0.95 : 0.55}
             />
           </mesh>
-          <mesh ref={pulseBRef}>
-            <sphereGeometry args={[0.09 + aspect.intensity * 0.07, 10, 10]} />
-            <meshBasicMaterial
-              color={aspect.color}
-              transparent
-              opacity={aspect.state === 'APPLYING' ? 0.95 : 0.55}
-            />
-          </mesh>
+          {(scale === 'GRAND' || scale === 'CYCLICAL') && (
+            <mesh ref={pulseBRef}>
+              <sphereGeometry args={[pulseRadius, 10, 10]} />
+              <meshBasicMaterial
+                color={aspect.color}
+                transparent
+                opacity={aspect.state === 'APPLYING' ? 0.95 : 0.55}
+              />
+            </mesh>
+          )}
         </>
       )}
     </group>
@@ -446,6 +733,8 @@ function CelestialBodyMesh({
   orbitLon,
   isSelected,
   isDimmed,
+  isVocMoon,
+  hasActiveEclipse,
   stemHeight,
   showStem,
   viewMode,
@@ -457,12 +746,15 @@ function CelestialBodyMesh({
   orbitLon: number;
   isSelected: boolean;
   isDimmed: boolean;
+  isVocMoon: boolean;
+  hasActiveEclipse: boolean;
   stemHeight: number;
   showStem: boolean;
   viewMode: ViewCoordinateMode;
   onSelect: (id: BodyId) => void;
 }) {
   const rxHaloRef = useRef<THREE.Mesh>(null);
+  const scale = body.influenceScale;
 
   useFrame(({ clock }) => {
     if (rxHaloRef.current && (body.isRetrograde || body.stationState !== 'NONE')) {
@@ -494,15 +786,26 @@ function CelestialBodyMesh({
     return body.ribbon.map((s) => eclipticToWorld(s.elon, body.trackRadius, s.elat));
   }, [viewMode, body.ribbon, body.trackRadius]);
 
+  const scaleVisualMultiplier =
+    scale === 'GRAND'
+      ? 1.18
+      : scale === 'CYCLICAL'
+        ? 1.1
+        : scale === 'SWING'
+          ? 1.0
+          : isVocMoon && !hasActiveEclipse
+            ? 0.82
+            : 0.9;
+
   return (
     <group>
-      {ribbonSegments && !isDimmed && (
+      {ribbonSegments && !isDimmed && (scale !== 'DAILY' || isSelected) && (
         <Line
           points={ribbonSegments}
           color={body.isRetrograde ? '#F43F5E' : body.accentColor}
-          lineWidth={isSelected ? 2.4 : 1.3}
+          lineWidth={isSelected ? 2.4 : scale === 'GRAND' ? 1.8 : 1.3}
           transparent
-          opacity={isSelected ? 0.72 : 0.32}
+          opacity={isSelected ? 0.72 : scale === 'GRAND' ? 0.42 : 0.28}
         />
       )}
 
@@ -519,7 +822,7 @@ function CelestialBodyMesh({
         />
       )}
 
-      {orbitRadius > 0.5 && !isDimmed && (
+      {orbitRadius > 0.5 && !isDimmed && (scale !== 'DAILY' || isSelected) && (
         <mesh position={[arrowPos[0], 0.04, arrowPos[2]]} quaternion={arrowQuat}>
           <coneGeometry args={[0.13, 0.38, 8]} />
           <meshBasicMaterial
@@ -533,62 +836,90 @@ function CelestialBodyMesh({
       <group
         position={position}
         onClick={(e) => {
+          if (e.delta > 5) return;
           e.stopPropagation();
           onSelect(body.id);
         }}
       >
+        {/* Architectural Ecliptic Plinth for GRAND & CYCLICAL Macro Bodies */}
+        {(scale === 'GRAND' || scale === 'CYCLICAL') && !isDimmed && (
+          <mesh position={[0, -position[1] + 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry
+              args={[
+                body.sphereRadius * 1.45,
+                body.sphereRadius * (scale === 'GRAND' ? 2.05 : 1.8),
+                36,
+              ]}
+            />
+            <meshBasicMaterial
+              color={body.isNode ? body.color : scale === 'GRAND' ? '#E3C582' : body.accentColor}
+              transparent
+              opacity={scale === 'GRAND' ? 0.52 : 0.42}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+        )}
+
         {body.isNode ? (
           <group>
             <mesh rotation={[0, ((orbitLon + 90) * Math.PI) / 180, 0]}>
-              <torusGeometry args={[0.42, 0.065, 16, 36]} />
+              <torusGeometry args={[0.5, 0.08, 16, 40]} />
               <meshStandardMaterial
                 color={body.color}
                 emissive={body.accentColor}
-                emissiveIntensity={isSelected ? 1.4 : 0.75}
+                emissiveIntensity={isSelected ? 1.55 : 0.95}
                 metalness={0.85}
-                roughness={0.2}
+                roughness={0.18}
               />
             </mesh>
             <mesh>
-              <octahedronGeometry args={[0.18, 0]} />
+              <octahedronGeometry args={[0.24, 0]} />
               <meshBasicMaterial color={body.color} />
             </mesh>
           </group>
         ) : (
           <mesh>
             <sphereGeometry
-              args={[body.sphereRadius * (isSelected ? 1.22 : 1), 28, 28]}
+              args={[
+                body.sphereRadius * scaleVisualMultiplier * (isSelected ? 1.22 : 1),
+                28,
+                28,
+              ]}
             />
             <meshStandardMaterial
-              color={body.color}
+              color={isVocMoon && !hasActiveEclipse ? '#64748B' : body.color}
               emissive={body.id === 'Sun' ? '#F59E0B' : body.accentColor}
               emissiveIntensity={
                 body.id === 'Sun'
                   ? 1.5
                   : isSelected
                     ? 0.95
-                    : isDimmed
-                      ? 0.12
-                      : 0.42
+                    : isDimmed || (isVocMoon && !hasActiveEclipse)
+                      ? 0.1
+                      : scale === 'GRAND'
+                        ? 0.62
+                        : scale === 'CYCLICAL'
+                          ? 0.52
+                          : 0.36
               }
               metalness={body.id === 'Sun' ? 0.1 : 0.55}
               roughness={body.id === 'Sun' ? 0.2 : 0.32}
-              transparent={isDimmed}
-              opacity={isDimmed ? 0.3 : 1}
+              transparent={isDimmed || (isVocMoon && !hasActiveEclipse)}
+              opacity={isDimmed ? 0.28 : isVocMoon && !hasActiveEclipse ? 0.65 : 1}
             />
           </mesh>
         )}
 
         {body.id === 'Saturn' && (
           <mesh rotation={[Math.PI * 0.38, 0.25, 0]}>
-            <ringGeometry args={[0.56, 0.92, 48]} />
+            <ringGeometry args={[0.58, 0.96, 48]} />
             <meshStandardMaterial
               color="#E3C582"
               emissive="#8B6C35"
-              emissiveIntensity={0.35}
+              emissiveIntensity={0.38}
               side={THREE.DoubleSide}
               transparent
-              opacity={isDimmed ? 0.22 : 0.82}
+              opacity={isDimmed ? 0.22 : 0.86}
             />
           </mesh>
         )}
@@ -599,7 +930,7 @@ function CelestialBodyMesh({
             <meshBasicMaterial
               color="#FBBF24"
               transparent
-              opacity={0.35}
+              opacity={hasActiveEclipse ? 0.8 : 0.35}
               side={THREE.DoubleSide}
             />
           </mesh>
@@ -609,8 +940,8 @@ function CelestialBodyMesh({
           <mesh ref={rxHaloRef} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry
               args={[
-                body.sphereRadius + 0.16,
-                body.sphereRadius + (isSelected ? 0.38 : 0.28),
+                body.sphereRadius * scaleVisualMultiplier + 0.16,
+                body.sphereRadius * scaleVisualMultiplier + (isSelected ? 0.38 : 0.28),
                 36,
               ]}
             />
@@ -626,13 +957,23 @@ function CelestialBodyMesh({
         {showStem && (
           <Line
             points={[
-              [0, body.sphereRadius + 0.08, 0],
+              [0, body.sphereRadius * scaleVisualMultiplier + 0.08, 0],
               [0, stemHeight, 0],
             ]}
-            color={isSelected ? '#F3DC9F' : 'rgba(200, 164, 93, 0.45)'}
-            lineWidth={isSelected ? 1.6 : 1}
+            color={
+              isSelected
+                ? '#F3DC9F'
+                : scale === 'GRAND'
+                  ? 'rgba(227, 197, 130, 0.7)'
+                  : scale === 'CYCLICAL'
+                    ? 'rgba(200, 164, 93, 0.58)'
+                    : scale === 'SWING'
+                      ? 'rgba(148, 163, 184, 0.42)'
+                      : 'rgba(100, 116, 139, 0.26)'
+            }
+            lineWidth={isSelected ? 1.8 : scale === 'GRAND' ? 1.35 : scale === 'CYCLICAL' ? 1.15 : 0.85}
             transparent
-            opacity={isSelected ? 0.9 : 0.55}
+            opacity={isSelected ? 0.92 : scale === 'DAILY' ? 0.35 : 0.65}
           />
         )}
       </group>
@@ -670,7 +1011,10 @@ function AstrolabeScene({
   showShadowZones,
   viewMode,
   labelDensity,
+  horizonFilter,
+  inputMode,
   cameraPreset,
+  onDoubleClickFloor,
   hudDomRefs,
 }: {
   snapshot: EphemerisSnapshot;
@@ -681,7 +1025,10 @@ function AstrolabeScene({
   showShadowZones: boolean;
   viewMode: ViewCoordinateMode;
   labelDensity: LabelDensityMode;
-  cameraPreset: { mode: 'PERSPECTIVE' | 'TOPDOWN'; seq: number };
+  horizonFilter: HorizonFloorFilter;
+  inputMode: PointerInputMode;
+  cameraPreset: { mode: 'PERSPECTIVE' | 'TOPDOWN' | 'RECENTER'; seq: number };
+  onDoubleClickFloor: () => void;
   hudDomRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
@@ -700,19 +1047,20 @@ function AstrolabeScene({
         .map((b) => ({
           id: b.id,
           r: b.trackRadius,
+          scale: b.influenceScale,
           isZoneDivider: b.id === 'Sun' || b.id === 'NorthNode' || b.id === 'Pluto',
         }));
     }
     return [
-      { id: 'Mercury', r: 3.1, isZoneDivider: false },
-      { id: 'Venus', r: 4.2, isZoneDivider: false },
-      { id: 'Earth', r: 5.6, isZoneDivider: true },
-      { id: 'Mars', r: 7.4, isZoneDivider: false },
-      { id: 'Jupiter', r: 10.5, isZoneDivider: false },
-      { id: 'Saturn', r: 13.0, isZoneDivider: true },
-      { id: 'Uranus', r: 15.8, isZoneDivider: false },
-      { id: 'Neptune', r: 18.0, isZoneDivider: false },
-      { id: 'Pluto', r: 20.2, isZoneDivider: true },
+      { id: 'Mercury', r: 3.1, scale: 'DAILY' as InfluenceScale, isZoneDivider: false },
+      { id: 'Venus', r: 4.2, scale: 'SWING' as InfluenceScale, isZoneDivider: false },
+      { id: 'Earth', r: 5.6, scale: 'SWING' as InfluenceScale, isZoneDivider: true },
+      { id: 'Mars', r: 7.4, scale: 'SWING' as InfluenceScale, isZoneDivider: false },
+      { id: 'Jupiter', r: 10.5, scale: 'CYCLICAL' as InfluenceScale, isZoneDivider: false },
+      { id: 'Saturn', r: 13.0, scale: 'CYCLICAL' as InfluenceScale, isZoneDivider: true },
+      { id: 'Uranus', r: 15.8, scale: 'GRAND' as InfluenceScale, isZoneDivider: false },
+      { id: 'Neptune', r: 18.0, scale: 'GRAND' as InfluenceScale, isZoneDivider: false },
+      { id: 'Pluto', r: 20.2, scale: 'GRAND' as InfluenceScale, isZoneDivider: true },
     ];
   }, [snapshot.bodyList, viewMode, macroOnly]);
 
@@ -723,37 +1071,106 @@ function AstrolabeScene({
     ] as [number, number, number][];
   }, [layout.bodyPositions]);
 
+  // 3–6M Nodal Eclipse-Season Impact Arcs (+-12° around South Node & North Node)
+  const nodalCorridorArcs = useMemo(() => {
+    const snLon = snapshot.bodies.SouthNode.elon;
+    const nnLon = snapshot.bodies.NorthNode.elon;
+    return {
+      southTrackArc: buildArcPoints(normalizeDeg(snLon - 12), 24, 15.6, 0.04, 36),
+      southBezelArc: buildArcPoints(normalizeDeg(snLon - 12), 24, BEZEL_INNER - 0.25, 0.08, 36),
+      northTrackArc: buildArcPoints(normalizeDeg(nnLon - 12), 24, 15.6, 0.04, 36),
+      northBezelArc: buildArcPoints(normalizeDeg(nnLon - 12), 24, BEZEL_INNER - 0.25, 0.08, 36),
+    };
+  }, [snapshot.bodies.SouthNode.elon, snapshot.bodies.NorthNode.elon]);
+
+  const minScaleRank = MIN_SCALE_FOR_FILTER[horizonFilter];
+
   return (
     <>
       <color attach="background" args={['#07090E']} />
-      <fog attach="fog" args={['#07090E', 65, 140]} />
+      <fog attach="fog" args={['#07090E', 72, 165]} />
 
       <ambientLight intensity={0.68} />
       <pointLight position={[0, 18, 8]} intensity={1.8} color="#FFF3D6" />
       <directionalLight position={[-18, 26, 16]} intensity={1.15} color="#E3C582" />
       <directionalLight position={[20, 12, -16]} intensity={0.55} color="#38BDF8" />
 
-      <CameraRig presetTrigger={cameraPreset} controlsRef={controlsRef} />
+      <TrackpadCameraRig
+        presetTrigger={cameraPreset}
+        controlsRef={controlsRef}
+        inputMode={inputMode}
+      />
       <ScreenSpaceProjector anchors={layout.projectedAnchors} domRefs={hudDomRefs} />
 
       <OrbitControls
         ref={controlsRef}
+        enableZoom={false}
+        enableRotate
+        enablePan
+        screenSpacePanning={false}
+        panSpeed={1.1}
+        rotateSpeed={0.78}
         enableDamping
-        dampingFactor={0.07}
-        minDistance={12}
-        maxDistance={96}
-        maxPolarAngle={Math.PI * 0.475}
-        minPolarAngle={0.04}
+        dampingFactor={0.065}
+        minDistance={4.8}
+        maxDistance={104}
+        maxPolarAngle={Math.PI * 0.478}
+        minPolarAngle={0.03}
       />
 
       <mesh
         position={[0, -0.25, 0]}
         rotation={[-Math.PI / 2, 0, 0]}
-        onClick={() => onSelectBody(null)}
+        onClick={(e) => {
+          if (e.delta <= 4) onSelectBody(null);
+        }}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          onDoubleClickFloor();
+        }}
       >
-        <circleGeometry args={[34, 64]} />
+        <circleGeometry args={[48, 64]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
+
+      {/* Stratified Concentric Horizon Floor Bands (Geocentric Mode) */}
+      {viewMode === 'GEOCENTRIC' && (
+        <group position={[0, -0.04, 0]}>
+          {/* Outer Grand Secular Band (16.5 - 21.8) */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[16.5, BEZEL_INNER - 0.15, 128]} />
+            <meshBasicMaterial
+              color="#0E2235"
+              transparent
+              opacity={0.22}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+          {/* Cyclical & Nodal Band (11.6 - 16.5) */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[11.6, 16.5, 128]} />
+            <meshBasicMaterial
+              color="#261D11"
+              transparent
+              opacity={0.2}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+          {/* Swing Tactical Band (6.5 - 11.6) */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[6.5, 11.6, 128]} />
+            <meshBasicMaterial
+              color="#111827"
+              transparent
+              opacity={0.14}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+        </group>
+      )}
 
       {/* Radial 30° Sign Spokes */}
       <group>
@@ -817,19 +1234,124 @@ function AstrolabeScene({
         })}
       </group>
 
-      {/* Concentric Timeframe Track Rings */}
+      {/* Concentric Timeframe Track Rings Stratified by Influence Scale */}
       <group>
-        {trackRadii.map((tr) => (
-          <Line
-            key={tr.id}
-            points={buildCirclePoints(tr.r, 128, -0.01)}
-            color={tr.isZoneDivider ? '#C8A45D' : '#475569'}
-            lineWidth={tr.isZoneDivider ? 1.35 : 0.75}
-            transparent
-            opacity={tr.isZoneDivider ? 0.36 : 0.22}
-          />
-        ))}
+        {trackRadii.map((tr) => {
+          const isGrand = tr.scale === 'GRAND';
+          const isCyclical = tr.scale === 'CYCLICAL';
+          const isDaily = tr.scale === 'DAILY';
+          return (
+            <Line
+              key={tr.id}
+              points={buildCirclePoints(tr.r, 128, -0.01)}
+              color={
+                tr.isZoneDivider
+                  ? '#C8A45D'
+                  : isGrand
+                    ? '#38BDF8'
+                    : isCyclical
+                      ? '#B6924C'
+                      : '#475569'
+              }
+              lineWidth={
+                tr.isZoneDivider ? 1.55 : isGrand ? 1.15 : isCyclical ? 1.0 : 0.65
+              }
+              dashed={isDaily}
+              dashSize={0.35}
+              gapSize={0.3}
+              transparent
+              opacity={
+                tr.isZoneDivider ? 0.44 : isGrand ? 0.3 : isCyclical ? 0.28 : isDaily ? 0.14 : 0.2
+              }
+            />
+          );
+        })}
       </group>
+
+      {/* 3–6M Nodal Impact Corridors & Active Solar/Lunar Eclipse Architecture */}
+      {viewMode === 'GEOCENTRIC' && minScaleRank <= 2 && (
+        <group>
+          {/* Nodal Axis Spine (North Node <-> South Node) */}
+          <Line
+            points={nodalAxisPoints}
+            color="#E3C582"
+            lineWidth={1.6}
+            dashed
+            dashSize={0.5}
+            gapSize={0.3}
+            transparent
+            opacity={
+              selectedBody && selectedBody !== 'NorthNode' && selectedBody !== 'SouthNode'
+                ? 0.15
+                : 0.52
+            }
+          />
+
+          {/* South Node 3–6M Valuation/Leverage Drain Corridor (+-12° Ecliptic Window) */}
+          <Line
+            points={nodalCorridorArcs.southTrackArc}
+            color="#FB7185"
+            lineWidth={snapshot.lunar.eclipse?.nearestNode === 'SouthNode' ? 5.2 : 3.0}
+            transparent
+            opacity={snapshot.lunar.eclipse?.nearestNode === 'SouthNode' ? 0.85 : 0.45}
+          />
+          <Line
+            points={nodalCorridorArcs.southBezelArc}
+            color="#FB7185"
+            lineWidth={snapshot.lunar.eclipse?.nearestNode === 'SouthNode' ? 4.5 : 2.2}
+            transparent
+            opacity={snapshot.lunar.eclipse?.nearestNode === 'SouthNode' ? 0.82 : 0.35}
+          />
+
+          {/* North Node 3–6M Capital Inflow Corridor (+-12° Ecliptic Window) */}
+          <Line
+            points={nodalCorridorArcs.northTrackArc}
+            color="#34D399"
+            lineWidth={snapshot.lunar.eclipse?.nearestNode === 'NorthNode' ? 5.2 : 3.0}
+            transparent
+            opacity={snapshot.lunar.eclipse?.nearestNode === 'NorthNode' ? 0.85 : 0.45}
+          />
+          <Line
+            points={nodalCorridorArcs.northBezelArc}
+            color="#34D399"
+            lineWidth={snapshot.lunar.eclipse?.nearestNode === 'NorthNode' ? 4.5 : 2.2}
+            transparent
+            opacity={snapshot.lunar.eclipse?.nearestNode === 'NorthNode' ? 0.82 : 0.35}
+          />
+
+          {/* Active Solar / Lunar Eclipse 3–6M Catalyst Beacon & Nodal Bridge */}
+          {snapshot.lunar.eclipse && (
+            <group>
+              <Line
+                points={[
+                  layout.bodyPositions.Sun.pos,
+                  layout.bodyPositions[snapshot.lunar.eclipse.nearestNode].pos,
+                ]}
+                color="#F43F5E"
+                lineWidth={3.6}
+                transparent
+                opacity={0.85}
+              />
+              <mesh
+                position={[
+                  layout.bodyPositions.Sun.pos[0],
+                  0.05,
+                  layout.bodyPositions.Sun.pos[2],
+                ]}
+                rotation={[-Math.PI / 2, 0, 0]}
+              >
+                <ringGeometry args={[1.05, 1.55, 48]} />
+                <meshBasicMaterial
+                  color="#FB7185"
+                  transparent
+                  opacity={0.85}
+                  side={THREE.DoubleSide}
+                />
+              </mesh>
+            </group>
+          )}
+        </group>
+      )}
 
       {/* Retrograde Shadow Zone Arcs */}
       {viewMode === 'GEOCENTRIC' &&
@@ -838,6 +1360,9 @@ function AstrolabeScene({
           const sz = b.shadowZone;
           if (!sz) return null;
           if (selectedBody && selectedBody !== b.id) return null;
+          if (SCALE_RANK[b.influenceScale] < minScaleRank && selectedBody !== b.id) {
+            return null;
+          }
 
           const shadowPts = buildArcPoints(
             normalizeDeg(sz.lonSD),
@@ -870,23 +1395,6 @@ function AstrolabeScene({
             </group>
           );
         })}
-
-      {viewMode === 'GEOCENTRIC' && (
-        <Line
-          points={nodalAxisPoints}
-          color="#C8A45D"
-          lineWidth={1}
-          dashed
-          dashSize={0.45}
-          gapSize={0.35}
-          transparent
-          opacity={
-            selectedBody && selectedBody !== 'NorthNode' && selectedBody !== 'SouthNode'
-              ? 0.1
-              : 0.35
-          }
-        />
-      )}
 
       {/* Center Origin: Geocentric Earth vs Heliocentric Earth + Sightlines */}
       {viewMode === 'GEOCENTRIC' ? (
@@ -949,15 +1457,21 @@ function AstrolabeScene({
         </group>
       )}
 
-      {/* 3D Aspect Laser / Chord Web */}
+      {/* 4-Tier Stratified 3D Aspect Laser / Chord Web */}
       {viewMode === 'GEOCENTRIC' &&
         layout.visibleAspects.map((asp) => {
+          const isFocusedBodyAspect =
+            selectedBody !== null &&
+            (asp.bodyA === selectedBody || asp.bodyB === selectedBody);
+          if (
+            !isFocusedBodyAspect &&
+            SCALE_RANK[asp.influenceScale] < minScaleRank
+          ) {
+            return null;
+          }
           const pA = layout.bodyPositions[asp.bodyA].pos;
           const pB = layout.bodyPositions[asp.bodyB].pos;
-          const dimmed =
-            selectedBody !== null &&
-            asp.bodyA !== selectedBody &&
-            asp.bodyB !== selectedBody;
+          const dimmed = selectedBody !== null && !isFocusedBodyAspect;
           return (
             <AspectBeam3D
               key={asp.id}
@@ -965,6 +1479,7 @@ function AstrolabeScene({
               posA={pA}
               posB={pB}
               dimmed={dimmed}
+              isFocusedBodyAspect={isFocusedBodyAspect}
             />
           );
         })}
@@ -973,16 +1488,30 @@ function AstrolabeScene({
       {layout.visibleBodies.map((b) => {
         const bp = layout.bodyPositions[b.id];
         const isSelected = selectedBody === b.id;
+        const isBelowFloor =
+          !isSelected &&
+          !(b.id === 'Moon' && snapshot.lunar.eclipse && minScaleRank <= 2) &&
+          SCALE_RANK[b.influenceScale] < minScaleRank;
         const isConnectedToSelected =
-          selectedBody === null ||
-          selectedBody === b.id ||
-          layout.visibleAspects.some(
-            (a) =>
-              (a.bodyA === selectedBody && a.bodyB === b.id) ||
-              (a.bodyB === selectedBody && a.bodyA === b.id),
-          );
+          !isBelowFloor &&
+          (selectedBody === null ||
+            selectedBody === b.id ||
+            layout.visibleAspects.some(
+              (a) =>
+                (a.bodyA === selectedBody && a.bodyB === b.id) ||
+                (a.bodyB === selectedBody && a.bodyA === b.id),
+            ));
         const tier = layout.labelTiers[b.id] ?? 0;
-        const stemHeight = 0.62 + tier * 0.68;
+        const baseStem =
+          b.influenceScale === 'GRAND'
+            ? 1.05
+            : b.influenceScale === 'CYCLICAL'
+              ? 0.85
+              : b.influenceScale === 'SWING'
+                ? 0.65
+                : 0.42;
+        const stemHeight = baseStem + tier * 0.62;
+
         return (
           <CelestialBodyMesh
             key={b.id}
@@ -992,6 +1521,10 @@ function AstrolabeScene({
             orbitLon={bp.lon}
             isSelected={isSelected}
             isDimmed={!isConnectedToSelected}
+            isVocMoon={b.id === 'Moon' && snapshot.lunar.isVoidOfCourse}
+            hasActiveEclipse={
+              Boolean(snapshot.lunar.eclipse) && (b.id === 'Sun' || b.id === 'Moon')
+            }
             stemHeight={stemHeight}
             showStem={labelDensity !== 'OFF' && isConnectedToSelected}
             viewMode={viewMode}
@@ -1003,9 +1536,9 @@ function AstrolabeScene({
       <EffectComposer multisampling={0}>
         <Bloom
           mipmapBlur
-          luminanceThreshold={0.58}
+          luminanceThreshold={0.56}
           luminanceSmoothing={0.25}
-          intensity={0.55}
+          intensity={0.58}
         />
       </EffectComposer>
     </>
@@ -1023,8 +1556,11 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   viewMode,
 }) => {
   const [labelDensity, setLabelDensity] = useState<LabelDensityMode>('FULL');
+  const [horizonFilter, setHorizonFilter] = useState<HorizonFloorFilter>('ALL');
+  const [hierarchyExpanded, setHierarchyExpanded] = useState(true);
+  const [inputMode, setInputMode] = useState<PointerInputMode>('TRACKPAD');
   const [cameraPreset, setCameraPreset] = useState<{
-    mode: 'PERSPECTIVE' | 'TOPDOWN';
+    mode: 'PERSPECTIVE' | 'TOPDOWN' | 'RECENTER';
     seq: number;
   }>({ mode: 'PERSPECTIVE', seq: 0 });
 
@@ -1134,10 +1670,25 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     const projectedAnchors: ProjectedAnchor[] = [];
     for (const b of visibleBodies) {
       const bp = bodyPositions[b.id].pos;
-      const stemH = 0.62 + (labelTiers[b.id] ?? 0) * 0.68;
+      const baseStem =
+        b.influenceScale === 'GRAND'
+          ? 1.05
+          : b.influenceScale === 'CYCLICAL'
+            ? 0.85
+            : b.influenceScale === 'SWING'
+              ? 0.65
+              : 0.42;
+      const stemH = baseStem + (labelTiers[b.id] ?? 0) * 0.62;
       projectedAnchors.push({
         key: `body-${b.id}`,
         worldPos: [bp[0], bp[1] + stemH + 0.08, bp[2]],
+      });
+    }
+    if (viewMode === 'GEOCENTRIC' && snapshot.lunar.eclipse) {
+      const sunP = bodyPositions.Sun.pos;
+      projectedAnchors.push({
+        key: 'eclipse-callout',
+        worldPos: [sunP[0], sunP[1] + 2.35, sunP[2]],
       });
     }
     if (viewMode === 'HELIOCENTRIC') {
@@ -1164,44 +1715,219 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     };
   }, [snapshot, macroOnly, viewMode, aspectFilter, selectedBody]);
 
+  // Ranked Active Drivers Summary across the 4 Timeframe Tiers
+  const hierarchySummary = useMemo(() => {
+    const byWeight = [...snapshot.aspects].sort(
+      (a, b) => b.hierarchyWeight - a.hierarchyWeight,
+    );
+    const topGrand = byWeight.find((a) => a.influenceScale === 'GRAND') ?? null;
+    const topCyclical = byWeight.find((a) => a.influenceScale === 'CYCLICAL') ?? null;
+    const topSwing = byWeight.find((a) => a.influenceScale === 'SWING') ?? null;
+    const sn = snapshot.bodies.SouthNode;
+    return { topGrand, topCyclical, topSwing, southNode: sn };
+  }, [snapshot]);
+
   const focusedDetail = useMemo(() => {
     if (!selectedBody) return null;
     const body = snapshot.bodies[selectedBody];
     const nextStation = getNextStationForBody(selectedBody, snapshot.date);
     const nextIngress = getNextIngressForBody(selectedBody, snapshot.date);
-    const activeAspects = snapshot.aspects.filter(
-      (a) => a.bodyA === selectedBody || a.bodyB === selectedBody,
-    );
+    const activeAspects = snapshot.aspects
+      .filter((a) => a.bodyA === selectedBody || a.bodyB === selectedBody)
+      .sort((a, b) => b.hierarchyWeight - a.hierarchyWeight);
     return { body, nextStation, nextIngress, activeAspects };
   }, [selectedBody, snapshot]);
+
+  const minScaleRank = MIN_SCALE_FOR_FILTER[horizonFilter];
 
   return (
     <section
       id="celestial-arena-viewport"
       aria-label="Interactive 3D Celestial Astrolabe"
+      style={{ touchAction: 'none', overscrollBehavior: 'none' }}
       className="relative w-full h-[65vh] min-h-[480px] lg:h-full lg:min-h-0 bg-[#07090E] overflow-hidden select-none"
     >
-      {/* Top Overlay: Optional Heliocentric Banner (left) + Minimal Camera & HUD Pills (right) */}
-      <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex items-start justify-between gap-2">
-        <div>
+      {/* Top Overlay: Left Influence Hierarchy HUD + Right Camera & Trackpad Pills */}
+      <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2">
+        <div className="flex flex-col gap-2 max-w-md">
+          {/* Top-Left Timeframe Hierarchy Filter & Live Stack */}
+          <div className="pointer-events-auto rounded-md border border-[#C8A45D]/35 bg-[#090D16]/92 p-2.5 backdrop-blur-md shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-[#C8A45D]" />
+                <span className="font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
+                  Influence Hierarchy
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1 font-mono-tabular text-[9.5px]">
+                {(
+                  [
+                    { id: 'ALL', label: 'All' },
+                    { id: 'SWING_PLUS', label: 'Swing+ (≥2W)' },
+                    { id: 'CYCLICAL_PLUS', label: 'Cyclical+ (≥3M)' },
+                    { id: 'GRAND_ONLY', label: 'Grand (1–5Y)' },
+                  ] as Array<{ id: HorizonFloorFilter; label: string }>
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setHorizonFilter(f.id)}
+                    className={`rounded px-1.5 py-0.5 transition cursor-pointer ${
+                      horizonFilter === f.id
+                        ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#C8A45D]/65 font-semibold'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() => setHierarchyExpanded((v) => !v)}
+                  className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-[#F3DC9F] cursor-pointer"
+                  title={hierarchyExpanded ? 'Collapse live hierarchy' : 'Expand live hierarchy'}
+                >
+                  {hierarchyExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {hierarchyExpanded && (
+              <div className="mt-2 space-y-1 border-t border-slate-800/85 pt-2 font-mono-tabular text-[10.5px]">
+                {/* 1. GRAND (1–5Y+) */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    hierarchySummary.topGrand &&
+                    onSelectBody(hierarchySummary.topGrand.bodyA)
+                  }
+                  className="flex w-full items-center justify-between gap-2 rounded bg-[#0E1625]/90 px-2 py-1 text-left border-l-2 border-cyan-400 hover:bg-[#142036] cursor-pointer"
+                >
+                  <span className="font-bold text-cyan-300 shrink-0">
+                    I. GRAND <span className="text-[9px] text-slate-400">1–5Y+</span>
+                  </span>
+                  <span className="truncate text-[#F3DC9F] font-semibold">
+                    {hierarchySummary.topGrand
+                      ? `${snapshot.bodies[hierarchySummary.topGrand.bodyA].glyph} ${hierarchySummary.topGrand.symbol} ${snapshot.bodies[hierarchySummary.topGrand.bodyB].glyph} (${hierarchySummary.topGrand.orb.toFixed(2)}°)`
+                      : '♅ · ♆ · ♇ Secular Base'}
+                  </span>
+                </button>
+
+                {/* 2. CYCLICAL & NODAL (3–12M) */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectBody(
+                      snapshot.lunar.eclipse
+                        ? snapshot.lunar.eclipse.nearestNode
+                        : hierarchySummary.topCyclical
+                          ? hierarchySummary.topCyclical.bodyA
+                          : 'SouthNode',
+                    )
+                  }
+                  className="flex w-full items-center justify-between gap-2 rounded bg-[#14131D]/90 px-2 py-1 text-left border-l-2 border-[#E3C582] hover:bg-[#1D1B2A] cursor-pointer"
+                >
+                  <span className="font-bold text-[#F3DC9F] shrink-0">
+                    II. CYCLICAL <span className="text-[9px] text-amber-300/80">3–12M</span>
+                  </span>
+                  <span className="truncate text-rose-200 font-semibold">
+                    {snapshot.lunar.eclipse
+                      ? `⚡ ${snapshot.lunar.eclipse.type === 'SOLAR_ECLIPSE' ? 'Solar' : 'Lunar'} Eclipse · ☋ ${hierarchySummary.southNode.signShort}`
+                      : hierarchySummary.topCyclical
+                        ? `${snapshot.bodies[hierarchySummary.topCyclical.bodyA].glyph} ${hierarchySummary.topCyclical.symbol} ${snapshot.bodies[hierarchySummary.topCyclical.bodyB].glyph} (${hierarchySummary.topCyclical.orb.toFixed(2)}°) · ☋ ${hierarchySummary.southNode.signShort}`
+                        : `☋ ${hierarchySummary.southNode.formattedCompact} (3–6M+)`}
+                  </span>
+                </button>
+
+                {/* 3. SWING (2–8W) */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    hierarchySummary.topSwing &&
+                    onSelectBody(hierarchySummary.topSwing.bodyA)
+                  }
+                  className="flex w-full items-center justify-between gap-2 rounded bg-[#0C111B]/80 px-2 py-1 text-left border-l-2 border-amber-500/70 hover:bg-[#131B2B] cursor-pointer"
+                >
+                  <span className="font-semibold text-amber-200/90 shrink-0">
+                    III. SWING <span className="text-[9px] text-slate-400">2–8W</span>
+                  </span>
+                  <span className="truncate text-slate-200">
+                    {hierarchySummary.topSwing
+                      ? `${snapshot.bodies[hierarchySummary.topSwing.bodyA].glyph} ${hierarchySummary.topSwing.symbol} ${snapshot.bodies[hierarchySummary.topSwing.bodyB].glyph} (${hierarchySummary.topSwing.orb.toFixed(2)}°)`
+                      : `♂ ${snapshot.bodies.Mars.formattedCompact} · ♀ ${snapshot.bodies.Venus.signShort}`}
+                  </span>
+                </button>
+
+                {/* 4. DAILY / INTRADAY (Hours–Days, incl. VOC Moon) */}
+                <button
+                  type="button"
+                  onClick={() => onSelectBody('Moon')}
+                  className="flex w-full items-center justify-between gap-2 rounded bg-[#080B12]/70 px-2 py-0.5 text-left border-l-2 border-slate-600/70 opacity-75 hover:opacity-100 cursor-pointer"
+                >
+                  <span className="text-[9.5px] text-slate-400 shrink-0">
+                    IV. DAILY <span className="text-[8.5px] text-slate-500">1–3D</span>
+                  </span>
+                  <span className="truncate text-[10px] text-slate-400">
+                    {snapshot.lunar.isVoidOfCourse && !snapshot.lunar.eclipse
+                      ? `☽ VOC (${snapshot.lunar.vocHoursRemaining?.toFixed(1)}h → ${snapshot.lunar.nextSignGlyph}${snapshot.lunar.nextSignShort}) · Low Impact`
+                      : `☽ ${snapshot.bodies.Moon.formattedCompact} · ${snapshot.lunar.phaseName}`}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+
           {viewMode === 'HELIOCENTRIC' && (
-            <div className="pointer-events-none max-w-md rounded border border-sky-500/40 bg-[#08111E]/92 px-3 py-2 text-xs text-sky-100 backdrop-blur-md shadow-xl">
+            <div className="pointer-events-none rounded border border-sky-500/40 bg-[#08111E]/92 px-3 py-2 text-xs text-sky-100 backdrop-blur-md shadow-xl">
               <div className="font-semibold text-sky-300">
                 Heliocentric + Earth Sightline Mode Active
               </div>
               <p className="mt-0.5 text-[11px] leading-relaxed text-slate-300">
                 Dashed sightlines project from <span className="text-sky-300">⊕ Earth</span>{' '}
-                through each planet onto the outer 360° Tropical Zodiac Bezel. Scrub or play at{' '}
-                <span className="font-mono-tabular text-[#F3DC9F]">7d/s</span> to watch Earth
-                overtake outer/inner tracks and produce apparent retrograde (
-                <span className="text-red-400">Rx</span>) loops.
+                through each planet onto the outer 360° Tropical Zodiac Bezel.
               </p>
             </div>
           )}
         </div>
 
-        {/* Top-Right Camera & HUD Label Controls */}
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-md border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1.5 backdrop-blur-md shadow-xl">
+        {/* Top-Right Camera, Recenter & MacBook Trackpad Gesture Controls */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1.5 backdrop-blur-md shadow-xl">
+          <button
+            id="toggle-input-mode-btn"
+            type="button"
+            onClick={() =>
+              setInputMode((m) => (m === 'TRACKPAD' ? 'MOUSE' : 'TRACKPAD'))
+            }
+            className={`flex items-center gap-1 rounded px-2 py-1 text-[10.5px] font-medium transition cursor-pointer ${
+              inputMode === 'TRACKPAD'
+                ? 'bg-[#C8A45D]/20 text-[#F3DC9F] border border-[#C8A45D]/50'
+                : 'bg-slate-800/70 text-slate-300 border border-slate-700'
+            }`}
+            title={
+              inputMode === 'TRACKPAD'
+                ? 'MacBook Trackpad Mode: 2-finger glide = Pan/Track, Pinch (or Cmd+scroll) = Zoom, Drag = Orbit'
+                : 'Mouse Mode: Wheel = Zoom, Right-drag / Shift+drag = Pan, Left-drag = Orbit'
+            }
+          >
+            {inputMode === 'TRACKPAD' ? (
+              <>
+                <Touchpad className="h-3.5 w-3.5 text-[#C8A45D]" /> Trackpad
+              </>
+            ) : (
+              <>
+                <MousePointer2 className="h-3.5 w-3.5 text-sky-400" /> Mouse
+              </>
+            )}
+          </button>
+
+          <div className="h-3.5 w-[1px] bg-slate-800" />
+
           <button
             id="camera-perspective-btn"
             type="button"
@@ -1223,6 +1949,17 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             title="Top-Down 2D Precision Ecliptic View"
           >
             <Focus className="h-3.5 w-3.5 text-[#C8A45D]" /> Top-Down
+          </button>
+          <button
+            id="camera-reset-btn"
+            type="button"
+            onClick={() =>
+              setCameraPreset((p) => ({ mode: 'RECENTER', seq: p.seq + 1 }))
+            }
+            className="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800/80 hover:text-[#F3DC9F] cursor-pointer"
+            title="Recenter Pan Target to Origin (or double-click background)"
+          >
+            <RotateCcw className="h-3 w-3 text-[#C8A45D]" /> Center
           </button>
           <div className="h-3.5 w-[1px] bg-slate-800" />
           <button
@@ -1246,13 +1983,16 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         <aside className="pointer-events-auto absolute top-14 right-3 z-30 w-80 rounded-md border border-[#C8A45D]/55 bg-[#0B0F17]/96 p-3.5 backdrop-blur-md shadow-2xl">
           <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2">
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xl" style={{ color: focusedDetail.body.color }}>
                   {focusedDetail.body.glyph}
                 </span>
                 <h2 className="text-sm font-bold tracking-wide text-[#F3DC9F]">
                   {focusedDetail.body.name.toUpperCase()}
                 </h2>
+                <span className="rounded border border-[#C8A45D]/40 bg-[#C8A45D]/15 px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-semibold text-[#F3DC9F]">
+                  {focusedDetail.body.horizonShort}
+                </span>
                 {focusedDetail.body.stationState !== 'NONE' && (
                   <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-rose-300 border border-rose-500/50">
                     {focusedDetail.body.stationState}
@@ -1261,6 +2001,11 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 {focusedDetail.body.isRetrograde && (
                   <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-red-300 border border-red-500/40">
                     RETROGRADE
+                  </span>
+                )}
+                {focusedDetail.body.id === 'Moon' && snapshot.lunar.isVoidOfCourse && (
+                  <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-semibold text-slate-300 border border-slate-600">
+                    VOC ({snapshot.lunar.vocHoursRemaining?.toFixed(1)}h)
                   </span>
                 )}
               </div>
@@ -1373,16 +2118,27 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           </div>
 
           <div className="mt-2 text-[10px] text-slate-500">
-            Showing {focusedDetail.activeAspects.length} active aspect beam(s). Click date pills to scrub.
+            Showing {focusedDetail.activeAspects.length} active aspect beam(s), ranked by horizon.
           </div>
         </aside>
       )}
 
-      {/* Zero-Portal Floating 3D HUD Badges Layer (z-10 cleanly beneath UI chrome) */}
+      {/* Zero-Portal Floating 3D HUD Badges Stratified by Timeframe Scale */}
       {labelDensity !== 'OFF' && (
         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
           {layout.visibleBodies.map((body) => {
             const isSelected = selectedBody === body.id;
+            const isEclipseBody =
+              Boolean(snapshot.lunar.eclipse) &&
+              (body.id === 'Sun' || body.id === 'Moon') &&
+              minScaleRank <= 2;
+            if (
+              !isSelected &&
+              !isEclipseBody &&
+              SCALE_RANK[body.influenceScale] < minScaleRank
+            ) {
+              return null;
+            }
             const isConnected =
               selectedBody === null ||
               selectedBody === body.id ||
@@ -1392,6 +2148,31 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                   (a.bodyB === selectedBody && a.bodyA === body.id),
               );
             if (!isConnected) return null;
+
+            const scale = body.influenceScale;
+            const isVocMoon =
+              body.id === 'Moon' &&
+              snapshot.lunar.isVoidOfCourse &&
+              !snapshot.lunar.eclipse;
+
+            // Stratified badge styling: GRAND & CYCLICAL command clear visual authority over DAILY/VOC
+            const tierFrameClass = isSelected
+              ? 'border-[#F3DC9F] bg-[#131A29]/96 px-2.5 py-1 shadow-[0_0_18px_rgba(227,197,130,0.5)]'
+              : body.stationState !== 'NONE'
+                ? 'border-rose-500/85 bg-[#160D16]/94 px-2 py-0.5 shadow-[0_0_12px_rgba(244,63,94,0.4)]'
+                : scale === 'GRAND'
+                  ? 'border-cyan-400/65 bg-[#0A1422]/94 px-2.5 py-1 shadow-[0_0_14px_rgba(34,211,238,0.2)] hover:border-cyan-300'
+                  : scale === 'CYCLICAL'
+                    ? body.isNode
+                      ? 'border-rose-400/65 bg-[#150F1A]/94 px-2.5 py-1 shadow-[0_0_14px_rgba(251,113,133,0.22)] hover:border-rose-300'
+                      : 'border-[#E3C582]/65 bg-[#111520]/94 px-2.5 py-1 shadow-[0_0_12px_rgba(227,197,130,0.18)] hover:border-[#F3DC9F]'
+                    : scale === 'SWING'
+                      ? body.isRetrograde
+                        ? 'border-red-500/55 bg-[#0E121C]/90 px-2 py-0.5 hover:border-red-400'
+                        : 'border-slate-600/65 bg-[#0A0E17]/88 px-2 py-0.5 hover:border-[#C8A45D]/70'
+                      : isVocMoon
+                        ? 'border-slate-800/80 bg-[#080B11]/65 px-1.5 py-[1px] opacity-60 hover:opacity-95'
+                        : 'border-slate-700/60 bg-[#080C14]/75 px-1.5 py-[1px] opacity-75 hover:opacity-100';
 
             return (
               <div
@@ -1405,29 +2186,67 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectBody(isSelected ? null : body.id)}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded border px-2 py-0.5 text-left transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'border-[#F3DC9F] bg-[#131A29]/95 shadow-[0_0_16px_rgba(227,197,130,0.45)]'
-                      : body.stationState !== 'NONE'
-                        ? 'border-rose-500/80 bg-[#120D16]/92 shadow-[0_0_12px_rgba(244,63,94,0.35)]'
-                        : body.isRetrograde
-                          ? 'border-red-500/55 bg-[#0E121C]/90 hover:border-red-400'
-                          : 'border-[#C8A45D]/35 bg-[#090D15]/88 hover:border-[#E3C582]/75'
-                  }`}
+                  className={`flex items-center gap-1.5 whitespace-nowrap rounded border text-left transition-all cursor-pointer ${tierFrameClass}`}
                 >
-                  <span className="text-xs leading-none" style={{ color: body.color }}>
+                  <span
+                    className={
+                      scale === 'GRAND' || scale === 'CYCLICAL'
+                        ? 'text-sm leading-none'
+                        : 'text-xs leading-none'
+                    }
+                    style={{ color: isVocMoon ? '#94A3B8' : body.color }}
+                  >
                     {body.glyph}
                   </span>
-                  {labelDensity === 'FULL' && (
-                    <span className="text-[11px] font-semibold tracking-tight text-[#E6ECF5]">
+
+                  {labelDensity === 'FULL' && scale !== 'DAILY' && (
+                    <span
+                      className={`font-semibold tracking-tight ${
+                        scale === 'GRAND' || scale === 'CYCLICAL'
+                          ? 'text-[11.5px] text-[#F8FAFC]'
+                          : 'text-[10.5px] text-slate-200'
+                      }`}
+                    >
                       {body.name}
                     </span>
                   )}
-                  <span className="font-mono-tabular text-[10.5px] text-[#C8A45D]">
-                    {labelDensity === 'FULL'
+
+                  <span
+                    className={`font-mono-tabular ${
+                      scale === 'GRAND' || scale === 'CYCLICAL'
+                        ? 'text-[10.5px] font-semibold text-[#F3DC9F]'
+                        : scale === 'SWING'
+                          ? 'text-[10px] text-[#C8A45D]'
+                          : 'text-[9.5px] text-slate-400'
+                    }`}
+                  >
+                    {labelDensity === 'FULL' && scale !== 'DAILY'
                       ? `${String(body.deg).padStart(2, '0')}°${String(body.min).padStart(2, '0')}' ${body.signGlyph}${body.signShort}`
                       : `${String(body.deg).padStart(2, '0')}°${body.signGlyph}`}
                   </span>
+
+                  {/* Explicit Horizon Scale Badge on GRAND & CYCLICAL bodies */}
+                  {labelDensity === 'FULL' && (scale === 'GRAND' || scale === 'CYCLICAL') && (
+                    <span
+                      className={`rounded px-1 py-[0.5px] font-mono-tabular text-[8.5px] font-bold uppercase ${
+                        scale === 'GRAND'
+                          ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
+                          : body.isNode
+                            ? 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
+                            : 'bg-[#C8A45D]/20 text-[#F3DC9F] border border-[#C8A45D]/40'
+                      }`}
+                    >
+                      {body.horizonShort}
+                    </span>
+                  )}
+
+                  {/* Muted VOC Tag on Intraday Moon */}
+                  {isVocMoon && (
+                    <span className="rounded bg-slate-800/90 px-1 py-[0.5px] font-mono-tabular text-[8px] font-medium text-slate-400">
+                      VOC
+                    </span>
+                  )}
+
                   {body.stationState !== 'NONE' ? (
                     <span className="animate-station-pulse rounded bg-rose-500/25 px-1 py-[1px] font-mono-tabular text-[9px] font-bold text-rose-300 border border-rose-500/50">
                       {body.stationState}
@@ -1437,6 +2256,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       Rx
                     </span>
                   ) : null}
+
                   {body.isAnaretic && (
                     <span className="rounded bg-amber-500/25 px-1 py-[1px] font-mono-tabular text-[9px] font-bold text-amber-300 border border-amber-400/50">
                       29°
@@ -1446,6 +2266,34 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
               </div>
             );
           })}
+
+          {/* Floating 3–6M Solar/Lunar Eclipse Catalyst Banner in 3D Space */}
+          {viewMode === 'GEOCENTRIC' && snapshot.lunar.eclipse && minScaleRank <= 2 && (
+            <div
+              ref={(el) => {
+                hudDomRefs.current['eclipse-callout'] = el;
+              }}
+              style={{ left: 0, top: 0, opacity: 0 }}
+              className="pointer-events-auto absolute will-change-transform"
+            >
+              <button
+                type="button"
+                onClick={() => onSelectBody(snapshot.lunar.eclipse!.nearestNode)}
+                className="flex items-center gap-1.5 whitespace-nowrap rounded-md border-2 border-rose-400/90 bg-[#1B0B14]/95 px-2.5 py-1 font-mono-tabular text-[10.5px] font-bold text-rose-100 shadow-[0_0_22px_rgba(244,63,94,0.55)] cursor-pointer"
+              >
+                <span className="text-amber-300">⚡</span>
+                <span>
+                  {snapshot.lunar.eclipse.type === 'SOLAR_ECLIPSE'
+                    ? 'SOLAR ECLIPSE'
+                    : 'LUNAR ECLIPSE'}{' '}
+                  · {snapshot.bodies.Sun.signShort}
+                </span>
+                <span className="rounded bg-rose-500/30 px-1.5 py-[1px] text-[9px] text-rose-200 border border-rose-400/50">
+                  3–6M IMPACT
+                </span>
+              </button>
+            </div>
+          )}
 
           {viewMode === 'HELIOCENTRIC' && (
             <>
@@ -1479,49 +2327,59 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         </div>
       )}
 
-      {/* Bottom-Left Concentric Timeframe Ring & Aspect Laser Legend (z-20) */}
+      {/* Bottom Legend: Beam Geometry + Trackpad Gesture Hint + Quick Body Strip */}
       <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-3 py-1.5 text-[10.5px] text-slate-300 backdrop-blur-md">
-          <span className="flex items-center gap-1 font-semibold uppercase tracking-wider text-[#C8A45D]">
-            <Layers className="h-3 w-3" /> Aspect Beams:
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-3 py-1.5 text-[10px] text-slate-300 backdrop-blur-md">
+          <span className="font-semibold uppercase tracking-wider text-[#C8A45D]">
+            Beams:
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#EF4444]" /> 90° Square (Friction)
+          <span className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#EF4444]" /> 90° Sq
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 180° Opposition (Tension)
+          <span className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 180° Opp
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#EAB308]" /> 0° Conjunction (Fusion)
+          <span className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#EAB308]" /> 0° Conj
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#10B981]" /> 120° Trine (Flow)
+          <span className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#10B981]" /> 120° Tri
           </span>
-          <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> 60° Sextile (Channel)
+          <span className="flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> 60° Sex
+          </span>
+          <span className="hidden xl:inline text-slate-600">|</span>
+          <span className="hidden xl:inline font-mono-tabular text-[9.5px] text-slate-400">
+            {inputMode === 'TRACKPAD'
+              ? '2-Finger Glide: Pan · Pinch: Zoom · Drag: Orbit · Double-Click: Center'
+              : 'Wheel: Zoom · Shift+Drag / Right-Drag: Pan · Left-Drag: Orbit'}
           </span>
         </div>
 
-        {/* Quick Body Selector Strip */}
+        {/* Quick Body Selector Strip Grouped from Outer (Grand) -> Inner (Daily) */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1 backdrop-blur-md">
-          {snapshot.bodyList.map((b) => {
+          {[...snapshot.bodyList].reverse().map((b) => {
             const active = selectedBody === b.id;
+            const isVoc = b.id === 'Moon' && snapshot.lunar.isVoidOfCourse && !snapshot.lunar.eclipse;
             return (
               <button
                 key={b.id}
                 type="button"
                 onClick={() => onSelectBody(active ? null : b.id)}
-                title={`${b.name}: ${b.formattedDMS}${b.isRetrograde ? ' (Rx)' : ''}`}
+                title={`${b.name} [${b.horizonShort}]: ${b.formattedDMS}${b.isRetrograde ? ' (Rx)' : ''}${isVoc ? ' (VOC)' : ''}`}
                 className={`flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-tabular text-[10.5px] transition cursor-pointer ${
                   active
                     ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#F3DC9F]/70'
                     : b.isRetrograde
                       ? 'text-red-300 hover:bg-slate-800/80 border border-red-500/30'
-                      : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
+                      : isVoc
+                        ? 'text-slate-500 hover:bg-slate-800/80 border border-transparent'
+                        : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
                 }`}
               >
-                <span style={{ color: b.color }}>{b.glyph}</span>
+                <span style={{ color: isVoc ? '#64748B' : b.color }}>{b.glyph}</span>
                 {b.isRetrograde && <span className="text-[8.5px] text-red-400">Rx</span>}
+                {isVoc && <span className="text-[8px] text-slate-500">voc</span>}
               </button>
             );
           })}
@@ -1530,7 +2388,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
 
       {/* Three.js WebGL Viewport */}
       <Canvas
-        camera={{ position: [0, 30.5, 33.5], fov: 42, near: 0.1, far: 190 }}
+        camera={{ position: [0, 31.5, 34.5], fov: 42, near: 0.1, far: 240 }}
         dpr={[1, 2]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
@@ -1543,7 +2401,12 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           showShadowZones={showShadowZones}
           viewMode={viewMode}
           labelDensity={labelDensity}
+          horizonFilter={horizonFilter}
+          inputMode={inputMode}
           cameraPreset={cameraPreset}
+          onDoubleClickFloor={() =>
+            setCameraPreset((p) => ({ mode: 'RECENTER', seq: p.seq + 1 }))
+          }
           hudDomRefs={hudDomRefs}
         />
       </Canvas>
