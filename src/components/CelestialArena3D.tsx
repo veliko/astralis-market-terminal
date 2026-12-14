@@ -4,11 +4,15 @@ import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import {
   ChevronDown,
   ChevronUp,
+  Clock,
   Compass,
   Eye,
   Focus,
   Layers,
   MousePointer2,
+  PanelLeftOpen,
+  Pause,
+  Play,
   RotateCcw,
   Touchpad,
   X,
@@ -61,6 +65,11 @@ interface CelestialArena3DProps {
   macroOnly: boolean;
   showShadowZones: boolean;
   viewMode: ViewCoordinateMode;
+  isSidebarCollapsed?: boolean;
+  onToggleSidebar?: () => void;
+  isPlaying?: boolean;
+  onTogglePlay?: () => void;
+  playbackSpeedLabel?: string;
 }
 
 const BEZEL_INNER = 22.0;
@@ -382,6 +391,7 @@ function TrackpadCameraRig({
   const targetCamPos = useRef<THREE.Vector3 | null>(null);
   const targetLookAt = useRef<THREE.Vector3 | null>(null);
   const didInitRef = useRef(false);
+  const lastHandledPresetSeq = useRef(0);
 
   // Zero-allocation trackpad velocity accumulators
   const pendingPan = useRef(new THREE.Vector3());
@@ -407,7 +417,13 @@ function TrackpadCameraRig({
       camera.updateProjectionMatrix();
       return;
     }
-    if (presetTrigger.seq === 0) return;
+    if (
+      presetTrigger.seq === 0 ||
+      presetTrigger.seq === lastHandledPresetSeq.current
+    ) {
+      return;
+    }
+    lastHandledPresetSeq.current = presetTrigger.seq;
 
     pendingPan.current.set(0, 0, 0);
     pendingLogZoom.current = 0;
@@ -1856,6 +1872,11 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   macroOnly,
   showShadowZones,
   viewMode,
+  isSidebarCollapsed = false,
+  onToggleSidebar,
+  isPlaying = false,
+  onTogglePlay,
+  playbackSpeedLabel,
 }) => {
   const [labelDensity, setLabelDensity] = useState<LabelDensityMode>('FULL');
   const [horizonFilter, setHorizonFilter] = useState<HorizonFloorFilter>('ALL');
@@ -2239,7 +2260,11 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         setIsDragging(false);
         setHoveredTarget(null);
       }}
-      className={`relative w-full h-[65vh] min-h-[480px] lg:h-full lg:min-h-0 bg-[#07090E] overflow-hidden select-none ${
+      className={`relative w-full ${
+        isSidebarCollapsed
+          ? 'h-[calc(100vh-44px)] min-h-[460px]'
+          : 'h-[65vh] min-h-[480px]'
+      } lg:h-full lg:min-h-0 bg-[#07090E] overflow-hidden select-none ${
         hoveredTarget && !isDragging ? 'cursor-pointer' : ''
       }`}
     >
@@ -2392,8 +2417,50 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           )}
         </div>
 
-        {/* Top-Right Camera, Recenter & MacBook Trackpad Gesture Controls */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1.5 backdrop-blur-md shadow-xl">
+        {/* Top-Right Camera, Recenter, Collapsed UTC Transport & MacBook Trackpad Controls */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {isSidebarCollapsed && (
+            <div className="pointer-events-auto hidden sm:flex items-center gap-1.5 rounded-md border border-[#C8A45D]/40 bg-[#0B0F17]/94 px-2 py-1.5 font-mono-tabular text-[10.5px] backdrop-blur-md shadow-xl">
+              {onToggleSidebar && (
+                <button
+                  type="button"
+                  onClick={onToggleSidebar}
+                  className="flex items-center gap-1 rounded border border-[#C8A45D]/50 bg-[#131B2C] px-2 py-0.5 font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] cursor-pointer"
+                  title="Expand Side Panel (⌘B or [)"
+                >
+                  <PanelLeftOpen className="h-3.5 w-3.5 text-[#C8A45D]" />
+                  <span>Panel</span>
+                </button>
+              )}
+
+              <div className="flex items-center gap-1 rounded border border-slate-800 bg-[#101624] px-2 py-0.5 text-[#F3DC9F]">
+                <Clock className="h-3 w-3 text-[#C8A45D]" />
+                <span>{snapshot.date.toISOString().replace('T', ' ').slice(0, 16)}Z</span>
+              </div>
+
+              {onTogglePlay && (
+                <button
+                  type="button"
+                  onClick={onTogglePlay}
+                  title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
+                  className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+                    isPlaying
+                      ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
+                      : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
+                  }`}
+                >
+                  {isPlaying ? (
+                    <Pause className="h-2.5 w-2.5" />
+                  ) : (
+                    <Play className="h-2.5 w-2.5" />
+                  )}
+                  <span>{isPlaying ? playbackSpeedLabel ?? 'LIVE' : 'IDLE'}</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1.5 backdrop-blur-md shadow-xl">
           <button
             id="toggle-input-mode-btn"
             type="button"
@@ -2471,6 +2538,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           >
             <Eye className="h-3.5 w-3.5 text-slate-400" /> HUD: {labelDensity}
           </button>
+          </div>
         </div>
       </div>
 

@@ -1,11 +1,15 @@
 import {
   ArrowDownUp,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Compass,
   Layers,
   Maximize2,
   Minimize2,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
   Play,
   Radio,
@@ -41,6 +45,7 @@ export function App() {
   const [currentDate, setCurrentDate] = useState<Date>(() => new Date());
   const [selectedBody, setSelectedBody] = useState<BodyId | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('CONTROLS');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   // Time-lapse simulation transport state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -148,6 +153,51 @@ export function App() {
     }
   }, []);
 
+  const toggleSidebar = useCallback(() => {
+    setIsSidebarCollapsed((prev) => !prev);
+  }, []);
+
+  // Keyboard shortcuts: Cmd/Ctrl + B or '[' (outside form inputs) toggles the side panel
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        setIsSidebarCollapsed((prev) => !prev);
+        return;
+      }
+      if (e.key === '[' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        e.preventDefault();
+        setIsSidebarCollapsed((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleNavTabClick = useCallback(
+    (tabId: WorkspaceTab) => {
+      if (isSidebarCollapsed) {
+        setWorkspaceTab(tabId);
+        setIsSidebarCollapsed(false);
+      } else if (workspaceTab === tabId) {
+        setIsSidebarCollapsed(true);
+      } else {
+        setWorkspaceTab(tabId);
+      }
+    },
+    [isSidebarCollapsed, workspaceTab],
+  );
+
   const navItems: Array<{
     id: WorkspaceTab;
     shortLabel: string;
@@ -191,169 +241,326 @@ export function App() {
     },
   ];
 
+  const speedLabel = `${playbackReverse ? '-' : '+'}${playbackSpeed}d/s`;
+
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#07090E] text-[#E6ECF5] flex flex-col lg:flex-row">
-      {/* LEFT 1/3 PANE (capped at 800px on ultrawide): Slim Persistent Top Bar + Vertical Icon Rail + Full-Height Active Tab */}
+      {/* LEFT PANE: Collapsible from 1/3 (max 800px) down to a slim 56px docked vertical activity rail */}
       <aside
         aria-label="Control Pane and Market Cycle Telemetry"
-        className="w-full lg:w-1/3 lg:max-w-[800px] lg:shrink-0 min-w-0 lg:h-screen flex flex-col border-b lg:border-b-0 lg:border-r border-[#C8A45D]/25 bg-[#080B12] lg:overflow-hidden"
+        className={`relative z-30 lg:shrink-0 min-w-0 flex flex-col border-b lg:border-b-0 lg:border-r border-[#C8A45D]/25 ${
+          isSidebarCollapsed
+            ? 'w-full lg:w-14 lg:h-screen bg-[#06080E]'
+            : 'w-full lg:w-1/3 lg:max-w-[800px] lg:h-screen bg-[#080B12]'
+        }`}
       >
-        {/* Slim Persistent Single-Row Top Header */}
-        <header className="shrink-0 border-b border-[#C8A45D]/25 bg-[#090C14]/95 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded border border-[#C8A45D]/60 bg-[#121826] text-[#F3DC9F]">
-              <Compass className="h-3.5 w-3.5" />
+        {/* Tactile Vertical Divider Seam Handle (Desktop) */}
+        <button
+          id="seam-toggle-sidebar-btn"
+          type="button"
+          onClick={toggleSidebar}
+          aria-label={isSidebarCollapsed ? 'Expand side panel' : 'Collapse side panel'}
+          title={
+            isSidebarCollapsed
+              ? 'Expand Side Panel (⌘B or [)'
+              : 'Collapse Side Panel for Full Astrolabe View (⌘B or [)'
+          }
+          className="hidden lg:flex absolute top-1/2 -right-3.5 -translate-y-1/2 z-40 h-16 w-3.5 items-center justify-center rounded-r-md border border-l-0 border-[#C8A45D]/45 bg-[#0A0F1A]/95 text-[#C8A45D] hover:w-4 hover:-right-4 hover:border-[#F3DC9F] hover:bg-[#131B2C] hover:text-[#F3DC9F] shadow-[4px_0_16px_rgba(0,0,0,0.65)] transition-all cursor-pointer"
+        >
+          {isSidebarCollapsed ? (
+            <ChevronRight className="h-3.5 w-3.5" />
+          ) : (
+            <ChevronLeft className="h-3.5 w-3.5" />
+          )}
+        </button>
+
+        {isSidebarCollapsed ? (
+          /* COLLAPSED MODE: Slim 56px Vertical Activity Rail on Desktop, Compact 44px Strip on Mobile */
+          <div className="flex-1 min-h-0 flex flex-row lg:flex-col items-center justify-between px-2.5 py-1.5 lg:px-1.5 lg:py-2.5 gap-2 select-none overflow-hidden">
+            {/* Top / Left Group: Expand Panel Button + Quick Play/Pause */}
+            <div className="flex flex-row lg:flex-col items-center gap-1.5 shrink-0">
+              <button
+                id="expand-sidebar-btn"
+                type="button"
+                onClick={toggleSidebar}
+                title="Expand Side Panel (⌘B or [)"
+                aria-label="Expand side panel"
+                className="flex h-9 w-9 lg:w-10 items-center justify-center rounded-md border border-[#C8A45D]/60 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#192236] shadow-[0_0_12px_rgba(200,164,93,0.18)] transition cursor-pointer"
+              >
+                <PanelLeftOpen className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                title={
+                  isPlaying
+                    ? `Pause Time-Lapse (${speedLabel})`
+                    : 'Start Time-Lapse Simulation'
+                }
+                aria-label={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
+                className={`flex h-8 w-8 lg:w-10 flex-col items-center justify-center rounded-md border text-[8px] font-mono-tabular font-semibold transition cursor-pointer ${
+                  isPlaying
+                    ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
+                    : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
+                }`}
+              >
+                {isPlaying ? (
+                  <Pause className="h-3 w-3" />
+                ) : (
+                  <Play className="h-3 w-3" />
+                )}
+              </button>
             </div>
-            <h1 className="truncate text-xs font-bold tracking-wider text-[#F3DC9F]">
-              ASTRALIS <span className="text-[#C8A45D]/60">//</span> TERMINAL
-            </h1>
-          </div>
 
-          <div className="flex items-center gap-1.5 font-mono-tabular text-[11px] shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsPlaying((p) => !p)}
-              title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
-              className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                isPlaying
-                  ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
-                  : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
-              }`}
+            {/* Center Group: 5 Workspace Icons — clicking any opens the side panel directly to that tab */}
+            <nav
+              aria-label="Collapsed Workspace Navigation Rail"
+              className="flex flex-row lg:flex-col items-center gap-1 lg:w-full overflow-x-auto lg:overflow-visible"
             >
-              {isPlaying ? <Pause className="h-2.5 w-2.5" /> : <Play className="h-2.5 w-2.5" />}
-              <span>{isPlaying ? `${playbackReverse ? '-' : '+'}${playbackSpeed}d/s` : 'IDLE'}</span>
-            </button>
-
-            <div className="flex items-center gap-1 rounded border border-[#C8A45D]/35 bg-[#101624] px-2 py-0.5 text-[10.5px] text-[#F3DC9F]">
-              <Clock className="h-3 w-3 text-[#C8A45D]" />
-              <span>{currentDate.toISOString().replace('T', ' ').slice(0, 16)}Z</span>
-            </div>
-
-            <button
-              id="toggle-fullscreen-btn"
-              type="button"
-              onClick={toggleFullscreen}
-              className="flex items-center gap-1 rounded border border-[#C8A45D]/50 bg-[#141C2E] px-2 py-0.5 text-[10px] font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] cursor-pointer"
-              title="Toggle Browser Fullscreen"
-            >
-              {isFullscreen ? (
-                <>
-                  <Minimize2 className="h-3 w-3" /> EXIT
-                </>
-              ) : (
-                <>
-                  <Maximize2 className="h-3 w-3" /> FULL
-                </>
-              )}
-            </button>
-          </div>
-        </header>
-
-        {/* Body Area: Vertical Icon Rail + Full-Height Active Panel */}
-        <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
-          {/* Small Vertical Icon Navigation Rail */}
-          <nav
-            aria-label="Workspace Navigation Rail"
-            className="w-14 shrink-0 border-r border-[#C8A45D]/20 bg-[#06080E] py-2.5 px-1.5 flex flex-col items-center justify-between select-none"
-          >
-            <div className="w-full space-y-1.5">
               {navItems.map((item) => {
                 const Icon = item.icon;
-                const active = workspaceTab === item.id;
+                const isLastActive = workspaceTab === item.id;
                 return (
                   <button
                     key={item.id}
                     id={`nav-tab-${item.id.toLowerCase()}`}
                     type="button"
-                    onClick={() => setWorkspaceTab(item.id)}
-                    title={item.title}
-                    className={`relative w-full flex flex-col items-center justify-center gap-1 rounded-md py-2 px-1 transition cursor-pointer ${
-                      active
-                        ? 'bg-[#131B2C] text-[#F3DC9F] border border-[#C8A45D]/60 shadow-[0_0_12px_rgba(200,164,93,0.18)]'
+                    onClick={() => handleNavTabClick(item.id)}
+                    title={`Open ${item.title}`}
+                    className={`relative flex lg:w-full flex-col items-center justify-center gap-1 rounded-md py-1.5 px-2 lg:py-2 lg:px-1 transition cursor-pointer ${
+                      isLastActive
+                        ? 'bg-[#101726] text-[#F3DC9F] border border-[#C8A45D]/35 hover:border-[#F3DC9F]'
                         : 'text-slate-400 border border-transparent hover:bg-[#0D1320] hover:text-slate-200'
                     }`}
                   >
-                    {active && (
-                      <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r bg-[#F3DC9F]" />
-                    )}
-                    <Icon
-                      className={`h-4 w-4 ${active ? 'text-[#F3DC9F]' : 'text-[#C8A45D]/80'}`}
-                    />
-                    <span className="font-mono-tabular text-[8.5px] font-semibold tracking-tight leading-none">
+                    <Icon className="h-4 w-4 text-[#C8A45D]" />
+                    <span className="hidden lg:inline font-mono-tabular text-[8.5px] font-semibold tracking-tight leading-none">
                       {item.shortLabel}
                     </span>
                     {item.badge !== undefined && (
-                      <span className="font-mono-tabular text-[8px] leading-none text-slate-400">
+                      <span className="hidden lg:inline font-mono-tabular text-[8px] leading-none text-slate-400">
                         {item.badge}
                       </span>
                     )}
                     {item.dot && (
-                      <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#F3DC9F]" />
+                      <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[#F3DC9F]" />
                     )}
                   </button>
                 );
               })}
+            </nav>
+
+            {/* Foot / Right Group: Mobile UTC + Fullscreen + Lunar Illumination */}
+            <div className="flex flex-row lg:flex-col items-center gap-1.5 shrink-0">
+              <div className="flex sm:hidden items-center gap-1 rounded border border-[#C8A45D]/35 bg-[#101624] px-1.5 py-0.5 font-mono-tabular text-[9.5px] text-[#F3DC9F]">
+                <span>{currentDate.toISOString().slice(0, 10)}</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                title="Toggle Browser Fullscreen"
+                aria-label="Toggle Browser Fullscreen"
+                className="flex h-8 w-8 lg:w-10 items-center justify-center rounded border border-slate-800 bg-[#0D1320] text-[#F3DC9F] hover:border-[#C8A45D]/60 cursor-pointer"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Maximize2 className="h-3.5 w-3.5" />
+                )}
+              </button>
+
+              <div
+                title={`${snapshot.lunar.phaseName} (${snapshot.lunar.illuminationPct.toFixed(0)}% Illumination)`}
+                className="hidden lg:flex flex-col items-center gap-0.5 rounded border border-slate-800/80 bg-[#0A0E17] px-1.5 py-1.5 text-center w-full"
+              >
+                <Moon className="h-3 w-3 text-[#C8A45D]" />
+                <span className="font-mono-tabular text-[8.5px] font-semibold text-[#F3DC9F] leading-none">
+                  {snapshot.lunar.illuminationPct.toFixed(0)}%
+                </span>
+              </div>
             </div>
-
-            {/* Subtle Lunar Illumination Readout at Rail Foot */}
-            <div
-              title={`${snapshot.lunar.phaseName} (${snapshot.lunar.illuminationPct.toFixed(0)}% Illumination)`}
-              className="flex flex-col items-center gap-0.5 rounded border border-slate-800/80 bg-[#0A0E17] px-1.5 py-1.5 text-center"
-            >
-              <Moon className="h-3 w-3 text-[#C8A45D]" />
-              <span className="font-mono-tabular text-[8.5px] font-semibold text-[#F3DC9F] leading-none">
-                {snapshot.lunar.illuminationPct.toFixed(0)}%
-              </span>
-            </div>
-          </nav>
-
-          {/* Full-Height Tab Content Surface */}
-          <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-            {workspaceTab === 'CONTROLS' ? (
-              <TimelineController
-                currentDate={currentDate}
-                referenceNow={referenceNow}
-                onChangeDate={handleSetDate}
-                isPlaying={isPlaying}
-                onTogglePlay={() => setIsPlaying((p) => !p)}
-                playbackSpeed={playbackSpeed}
-                onChangeSpeed={setPlaybackSpeed}
-                playbackReverse={playbackReverse}
-                onToggleReverse={() => setPlaybackReverse((r) => !r)}
-                bookmarks={bookmarks}
-                aspectFilter={aspectFilter}
-                onChangeAspectFilter={setAspectFilter}
-                macroOnly={macroOnly}
-                onToggleMacroOnly={() => setMacroOnly((v) => !v)}
-                showShadowZones={showShadowZones}
-                onToggleShadowZones={() => setShowShadowZones((v) => !v)}
-                viewMode={viewMode}
-                onChangeViewMode={setViewMode}
-                snapshot={snapshot}
-                briefing={briefing}
-                onSelectBody={setSelectedBody}
-                onOpenHorizons={() => setWorkspaceTab('HORIZONS')}
-              />
-            ) : (
-              <MarketBriefing
-                activeTab={workspaceTab}
-                snapshot={snapshot}
-                briefing={briefing}
-                radarEvents={radarEvents}
-                selectedBody={selectedBody}
-                onSelectBody={setSelectedBody}
-                onJumpToDate={handleSetDate}
-              />
-            )}
-
-            <footer className="shrink-0 border-t border-slate-800/80 bg-[#06080D] px-3.5 py-1.5 text-center font-mono-tabular text-[9.5px] text-slate-500 truncate">
-              VSOP87 / JPL DE405 Geocentric Ephemeris · Non-Horoscopic Cycle Analytics
-            </footer>
           </div>
-        </div>
+        ) : (
+          /* EXPANDED MODE: Slim Persistent Top Header + Vertical Icon Rail + Full-Height Active Tab */
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <header className="shrink-0 border-b border-[#C8A45D]/25 bg-[#090C14]/95 px-3 py-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded border border-[#C8A45D]/60 bg-[#121826] text-[#F3DC9F]">
+                  <Compass className="h-3.5 w-3.5" />
+                </div>
+                <h1 className="truncate text-xs font-bold tracking-wider text-[#F3DC9F]">
+                  ASTRALIS <span className="text-[#C8A45D]/60">//</span> TERMINAL
+                </h1>
+              </div>
+
+              <div className="flex items-center gap-1.5 font-mono-tabular text-[11px] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setIsPlaying((p) => !p)}
+                  title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
+                  className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+                    isPlaying
+                      ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
+                      : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
+                  }`}
+                >
+                  {isPlaying ? (
+                    <Pause className="h-2.5 w-2.5" />
+                  ) : (
+                    <Play className="h-2.5 w-2.5" />
+                  )}
+                  <span>{isPlaying ? speedLabel : 'IDLE'}</span>
+                </button>
+
+                <div className="hidden sm:flex items-center gap-1 rounded border border-[#C8A45D]/35 bg-[#101624] px-2 py-0.5 text-[10.5px] text-[#F3DC9F]">
+                  <Clock className="h-3 w-3 text-[#C8A45D]" />
+                  <span>{currentDate.toISOString().replace('T', ' ').slice(0, 16)}Z</span>
+                </div>
+
+                <button
+                  id="toggle-fullscreen-btn"
+                  type="button"
+                  onClick={toggleFullscreen}
+                  className="flex items-center gap-1 rounded border border-[#C8A45D]/50 bg-[#141C2E] px-2 py-0.5 text-[10px] font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] cursor-pointer"
+                  title="Toggle Browser Fullscreen"
+                >
+                  {isFullscreen ? (
+                    <>
+                      <Minimize2 className="h-3 w-3" /> EXIT
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="h-3 w-3" /> FULL
+                    </>
+                  )}
+                </button>
+
+                <button
+                  id="collapse-sidebar-btn"
+                  type="button"
+                  onClick={toggleSidebar}
+                  aria-label="Collapse side panel"
+                  title="Collapse Side Panel for Full Astrolabe View (⌘B or [)"
+                  className="flex items-center justify-center rounded border border-slate-700/90 bg-[#0D1320] p-1 text-slate-300 hover:border-[#C8A45D] hover:text-[#F3DC9F] transition cursor-pointer"
+                >
+                  <PanelLeftClose className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </header>
+
+            {/* Body Area: Vertical Icon Rail + Full-Height Active Panel */}
+            <div className="flex-1 min-h-0 flex flex-row overflow-hidden">
+              {/* Small Vertical Icon Navigation Rail */}
+              <nav
+                aria-label="Workspace Navigation Rail"
+                className="w-14 shrink-0 border-r border-[#C8A45D]/20 bg-[#06080E] py-2.5 px-1.5 flex flex-col items-center justify-between select-none"
+              >
+                <div className="w-full space-y-1.5">
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    const active = workspaceTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        id={`nav-tab-${item.id.toLowerCase()}`}
+                        type="button"
+                        onClick={() => handleNavTabClick(item.id)}
+                        title={
+                          active
+                            ? `${item.title} (Click to collapse panel)`
+                            : item.title
+                        }
+                        className={`relative w-full flex flex-col items-center justify-center gap-1 rounded-md py-2 px-1 transition cursor-pointer ${
+                          active
+                            ? 'bg-[#131B2C] text-[#F3DC9F] border border-[#C8A45D]/60 shadow-[0_0_12px_rgba(200,164,93,0.18)]'
+                            : 'text-slate-400 border border-transparent hover:bg-[#0D1320] hover:text-slate-200'
+                        }`}
+                      >
+                        {active && (
+                          <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r bg-[#F3DC9F]" />
+                        )}
+                        <Icon
+                          className={`h-4 w-4 ${active ? 'text-[#F3DC9F]' : 'text-[#C8A45D]/80'}`}
+                        />
+                        <span className="font-mono-tabular text-[8.5px] font-semibold tracking-tight leading-none">
+                          {item.shortLabel}
+                        </span>
+                        {item.badge !== undefined && (
+                          <span className="font-mono-tabular text-[8px] leading-none text-slate-400">
+                            {item.badge}
+                          </span>
+                        )}
+                        {item.dot && (
+                          <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#F3DC9F]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Subtle Lunar Illumination Readout at Rail Foot */}
+                <div
+                  title={`${snapshot.lunar.phaseName} (${snapshot.lunar.illuminationPct.toFixed(0)}% Illumination)`}
+                  className="flex flex-col items-center gap-0.5 rounded border border-slate-800/80 bg-[#0A0E17] px-1.5 py-1.5 text-center w-full"
+                >
+                  <Moon className="h-3 w-3 text-[#C8A45D]" />
+                  <span className="font-mono-tabular text-[8.5px] font-semibold text-[#F3DC9F] leading-none">
+                    {snapshot.lunar.illuminationPct.toFixed(0)}%
+                  </span>
+                </div>
+              </nav>
+
+              {/* Full-Height Tab Content Surface */}
+              <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+                {workspaceTab === 'CONTROLS' ? (
+                  <TimelineController
+                    currentDate={currentDate}
+                    referenceNow={referenceNow}
+                    onChangeDate={handleSetDate}
+                    isPlaying={isPlaying}
+                    onTogglePlay={() => setIsPlaying((p) => !p)}
+                    playbackSpeed={playbackSpeed}
+                    onChangeSpeed={setPlaybackSpeed}
+                    playbackReverse={playbackReverse}
+                    onToggleReverse={() => setPlaybackReverse((r) => !r)}
+                    bookmarks={bookmarks}
+                    aspectFilter={aspectFilter}
+                    onChangeAspectFilter={setAspectFilter}
+                    macroOnly={macroOnly}
+                    onToggleMacroOnly={() => setMacroOnly((v) => !v)}
+                    showShadowZones={showShadowZones}
+                    onToggleShadowZones={() => setShowShadowZones((v) => !v)}
+                    viewMode={viewMode}
+                    onChangeViewMode={setViewMode}
+                    snapshot={snapshot}
+                    briefing={briefing}
+                    onSelectBody={setSelectedBody}
+                    onOpenHorizons={() => setWorkspaceTab('HORIZONS')}
+                  />
+                ) : (
+                  <MarketBriefing
+                    activeTab={workspaceTab}
+                    snapshot={snapshot}
+                    briefing={briefing}
+                    radarEvents={radarEvents}
+                    selectedBody={selectedBody}
+                    onSelectBody={setSelectedBody}
+                    onJumpToDate={handleSetDate}
+                  />
+                )}
+
+                <footer className="shrink-0 border-t border-slate-800/80 bg-[#06080D] px-3.5 py-1.5 text-center font-mono-tabular text-[9.5px] text-slate-500 truncate">
+                  VSOP87 / JPL DE405 Geocentric Ephemeris · Non-Horoscopic Cycle Analytics
+                </footer>
+              </div>
+            </div>
+          </div>
+        )}
       </aside>
 
-      {/* RIGHT PANE (2/3 or all remaining width past 800px): Full-Bleed 100vh Grand 3D Celestial Astrolabe */}
+      {/* RIGHT PANE: Expands dynamically from 2/3 width to full-bleed (calc(100vw - 56px)) when side panel collapses */}
       <div className="min-w-0 flex-1 lg:h-screen relative bg-[#07090E]">
         <CelestialArena3D
           snapshot={snapshot}
@@ -364,6 +571,11 @@ export function App() {
           macroOnly={macroOnly}
           showShadowZones={showShadowZones}
           viewMode={viewMode}
+          isSidebarCollapsed={isSidebarCollapsed}
+          onToggleSidebar={toggleSidebar}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          playbackSpeedLabel={speedLabel}
         />
       </div>
     </div>
