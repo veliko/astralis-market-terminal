@@ -10,8 +10,6 @@ import {
   Focus,
   Layers,
   MousePointer2,
-  Pause,
-  Play,
   RotateCcw,
   Touchpad,
   X,
@@ -65,9 +63,6 @@ interface CelestialArena3DProps {
   showShadowZones: boolean;
   viewMode: ViewCoordinateMode;
   isSidebarCollapsed?: boolean;
-  isPlaying?: boolean;
-  onTogglePlay?: () => void;
-  playbackSpeedLabel?: string;
 }
 
 const BEZEL_INNER = 22.0;
@@ -1871,9 +1866,6 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   showShadowZones,
   viewMode,
   isSidebarCollapsed = false,
-  isPlaying = false,
-  onTogglePlay,
-  playbackSpeedLabel,
 }) => {
   const [labelDensity, setLabelDensity] = useState<LabelDensityMode>('FULL');
   const [horizonFilter, setHorizonFilter] = useState<HorizonFloorFilter>('ALL');
@@ -2414,38 +2406,8 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           )}
         </div>
 
-        {/* Top-Right Camera, Recenter, Collapsed UTC Transport & MacBook Trackpad Controls */}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {isSidebarCollapsed && (
-            <div className="pointer-events-auto hidden sm:flex items-center gap-1.5 rounded-md border border-[#C8A45D]/40 bg-[#0B0F17]/94 px-2 py-1.5 font-mono-tabular text-[10.5px] backdrop-blur-md shadow-xl">
-              <div className="flex items-center gap-1 rounded border border-slate-800 bg-[#101624] px-2 py-0.5 text-[#F3DC9F]">
-                <Clock className="h-3 w-3 text-[#C8A45D]" />
-                <span>{snapshot.date.toISOString().replace('T', ' ').slice(0, 16)}Z</span>
-              </div>
-
-              {onTogglePlay && (
-                <button
-                  type="button"
-                  onClick={onTogglePlay}
-                  title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
-                  className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                    isPlaying
-                      ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
-                      : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
-                  }`}
-                >
-                  {isPlaying ? (
-                    <Pause className="h-2.5 w-2.5" />
-                  ) : (
-                    <Play className="h-2.5 w-2.5" />
-                  )}
-                  <span>{isPlaying ? playbackSpeedLabel ?? 'LIVE' : 'IDLE'}</span>
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1.5 backdrop-blur-md shadow-xl">
+        {/* Top-Right Camera, Recenter & MacBook Trackpad Gesture Controls */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1.5 backdrop-blur-md shadow-xl">
           <button
             id="toggle-input-mode-btn"
             type="button"
@@ -2523,7 +2485,6 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           >
             <Eye className="h-3.5 w-3.5 text-slate-400" /> HUD: {labelDensity}
           </button>
-          </div>
         </div>
       </div>
 
@@ -3288,34 +3249,56 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           </span>
         </div>
 
-        {/* Quick Body Selector Strip Grouped from Outer (Grand) -> Inner (Daily) */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1 backdrop-blur-md">
-          {[...snapshot.bodyList].reverse().map((b) => {
-            const active = selectedBody === b.id;
-            const isVoc = b.id === 'Moon' && snapshot.lunar.isVoidOfCourse && !snapshot.lunar.eclipse;
-            return (
-              <button
-                key={b.id}
-                type="button"
-                onClick={() => onSelectBody(active ? null : b.id)}
-                onMouseEnter={() => handleHoverBodyStart(b.id)}
-                onMouseLeave={() => handleHoverBodyEnd(b.id)}
-                className={`flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-tabular text-[10.5px] transition cursor-pointer ${
-                  active
-                    ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#F3DC9F]/70'
-                    : b.isRetrograde
-                      ? 'text-red-300 hover:bg-slate-800/80 border border-red-500/30'
-                      : isVoc
-                        ? 'text-slate-500 hover:bg-slate-800/80 border border-transparent'
-                        : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
-                }`}
-              >
-                <span style={{ color: isVoc ? '#64748B' : b.color }}>{b.glyph}</span>
-                {b.isRetrograde && <span className="text-[8.5px] text-red-400">Rx</span>}
-                {isVoc && <span className="text-[8px] text-slate-500">voc</span>}
-              </button>
-            );
-          })}
+        {/* Bottom-Right Stack: Live UTC & Julian Day Epoch Readout Above Planet Tiles */}
+        <div className="flex flex-col items-stretch gap-1.5">
+          <div className="pointer-events-auto flex items-center justify-between gap-3 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-2.5 py-1 font-mono-tabular backdrop-blur-md">
+            <div className="flex items-center gap-1.5 text-[10.5px] text-[#F3DC9F]">
+              <Clock className="h-3 w-3 text-[#C8A45D]" />
+              <span>
+                {snapshot.date.toISOString().replace('T', ' ').slice(0, 16)} UTC
+              </span>
+            </div>
+            <span className="text-[10px] text-slate-400">
+              JD {snapshot.julianDay.toFixed(2)}
+            </span>
+          </div>
+
+          {/* Quick Body Selector Strip Grouped from Outer (Grand) -> Inner (Daily) */}
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1 backdrop-blur-md">
+            {[...snapshot.bodyList].reverse().map((b) => {
+              const active = selectedBody === b.id;
+              const isVoc =
+                b.id === 'Moon' &&
+                snapshot.lunar.isVoidOfCourse &&
+                !snapshot.lunar.eclipse;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => onSelectBody(active ? null : b.id)}
+                  onMouseEnter={() => handleHoverBodyStart(b.id)}
+                  onMouseLeave={() => handleHoverBodyEnd(b.id)}
+                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-tabular text-[10.5px] transition cursor-pointer ${
+                    active
+                      ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#F3DC9F]/70'
+                      : b.isRetrograde
+                        ? 'text-red-300 hover:bg-slate-800/80 border border-red-500/30'
+                        : isVoc
+                          ? 'text-slate-500 hover:bg-slate-800/80 border border-transparent'
+                          : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
+                  }`}
+                >
+                  <span style={{ color: isVoc ? '#64748B' : b.color }}>
+                    {b.glyph}
+                  </span>
+                  {b.isRetrograde && (
+                    <span className="text-[8.5px] text-red-400">Rx</span>
+                  )}
+                  {isVoc && <span className="text-[8px] text-slate-500">voc</span>}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

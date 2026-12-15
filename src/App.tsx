@@ -2,7 +2,6 @@ import {
   ArrowDownUp,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Compass,
   Layers,
   Maximize2,
@@ -393,60 +392,45 @@ export function App() {
             </div>
           </div>
         ) : (
-          /* EXPANDED MODE: Two-Row Uncongested Top Header + Vertical Icon Rail + Full-Height Active Tab */
+          /* EXPANDED MODE: Clean Single-Row Top Header + Vertical Icon Rail + Full-Height Active Tab */
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            <header className="shrink-0 border-b border-[#C8A45D]/25 bg-[#090C14]/95 px-3 py-2.5 flex flex-col gap-2">
-              {/* Row 1: Combined Logo/Collapse Button + Full Title + Play/Idle Pill */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <button
-                    id="logo-toggle-sidebar-btn"
-                    type="button"
-                    onClick={toggleSidebar}
-                    aria-label="Collapse side panel"
-                    title="Collapse Side Panel for Full Astrolabe View (⌘B or [)"
-                    className="group flex h-7 shrink-0 items-center gap-1 rounded border border-[#C8A45D]/60 bg-[#121826] px-2 text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#192236] transition cursor-pointer"
-                  >
-                    <Compass className="h-3.5 w-3.5 text-[#F3DC9F] group-hover:hidden" />
-                    <PanelLeftClose className="hidden h-3.5 w-3.5 text-[#F3DC9F] group-hover:block" />
-                    <ChevronLeft className="h-3 w-3 text-[#C8A45D]/85 group-hover:text-[#F3DC9F]" />
-                  </button>
-
-                  <h1 className="truncate text-xs font-bold tracking-wider text-[#F3DC9F]">
-                    ASTRALIS <span className="text-[#C8A45D]/60">//</span> TERMINAL
-                  </h1>
-                </div>
-
+            <header className="shrink-0 border-b border-[#C8A45D]/25 bg-[#090C14]/95 px-3 py-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <button
+                  id="logo-toggle-sidebar-btn"
                   type="button"
-                  onClick={() => setIsPlaying((p) => !p)}
-                  title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
-                  className={`shrink-0 flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
-                    isPlaying
-                      ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
-                      : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
-                  }`}
+                  onClick={toggleSidebar}
+                  aria-label="Collapse side panel"
+                  title="Collapse Side Panel for Full Astrolabe View (⌘B or [)"
+                  className="group flex h-7 shrink-0 items-center gap-1 rounded border border-[#C8A45D]/60 bg-[#121826] px-2 text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#192236] transition cursor-pointer"
                 >
-                  {isPlaying ? (
-                    <Pause className="h-2.5 w-2.5" />
-                  ) : (
-                    <Play className="h-2.5 w-2.5" />
-                  )}
-                  <span>{isPlaying ? speedLabel : 'IDLE'}</span>
+                  <Compass className="h-3.5 w-3.5 text-[#F3DC9F] group-hover:hidden" />
+                  <PanelLeftClose className="hidden h-3.5 w-3.5 text-[#F3DC9F] group-hover:block" />
+                  <ChevronLeft className="h-3 w-3 text-[#C8A45D]/85 group-hover:text-[#F3DC9F]" />
                 </button>
+
+                <h1 className="truncate text-xs font-bold tracking-wider text-[#F3DC9F]">
+                  ASTRALIS <span className="text-[#C8A45D]/60">//</span> TERMINAL
+                </h1>
               </div>
 
-              {/* Row 2: Secondary UTC Date Chip & Ephemeris Epoch Readout */}
-              <div className="flex items-center justify-between gap-2 font-mono-tabular">
-                <div className="flex items-center gap-1.5 rounded border border-[#C8A45D]/35 bg-[#101624] px-2.5 py-1 text-[10.5px] text-[#F3DC9F]">
-                  <Clock className="h-3 w-3 text-[#C8A45D]" />
-                  <span>{currentDate.toISOString().replace('T', ' ').slice(0, 16)} UTC</span>
-                </div>
-
-                <span className="text-[10px] text-slate-500 truncate">
-                  JD {snapshot.julianDay.toFixed(2)}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
+                className={`shrink-0 flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
+                  isPlaying
+                    ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
+                    : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
+                }`}
+              >
+                {isPlaying ? (
+                  <Pause className="h-2.5 w-2.5" />
+                ) : (
+                  <Play className="h-2.5 w-2.5" />
+                )}
+                <span>{isPlaying ? speedLabel : 'IDLE'}</span>
+              </button>
             </header>
 
             {/* Body Area: Vertical Icon Rail + Full-Height Active Panel */}
@@ -594,9 +578,6 @@ export function App() {
           showShadowZones={showShadowZones}
           viewMode={viewMode}
           isSidebarCollapsed={isSidebarCollapsed}
-          isPlaying={isPlaying}
-          onTogglePlay={() => setIsPlaying((p) => !p)}
-          playbackSpeedLabel={speedLabel}
         />
       </div>
     </div>
