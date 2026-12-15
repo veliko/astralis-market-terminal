@@ -277,17 +277,19 @@ export function App() {
         {isSidebarCollapsed ? (
           /* COLLAPSED MODE: Slim 56px Vertical Activity Rail on Desktop, Compact 44px Strip on Mobile */
           <div className="flex-1 min-h-0 flex flex-row lg:flex-col items-center justify-between px-2.5 py-1.5 lg:px-1.5 lg:py-2.5 gap-2 select-none overflow-hidden">
-            {/* Top / Left Group: Expand Panel Button + Quick Play/Pause */}
-            <div className="flex flex-row lg:flex-col items-center gap-1.5 shrink-0">
+            {/* Top / Left Group: Combined Logo + Expand Button & Quick Play/Pause */}
+            <div className="flex flex-row lg:flex-col items-center gap-1.5 shrink-0 lg:w-full">
               <button
-                id="expand-sidebar-btn"
+                id="logo-toggle-sidebar-btn"
                 type="button"
                 onClick={toggleSidebar}
                 title="Expand Side Panel (⌘B or [)"
                 aria-label="Expand side panel"
-                className="flex h-9 w-9 lg:w-10 items-center justify-center rounded-md border border-[#C8A45D]/60 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#192236] shadow-[0_0_12px_rgba(200,164,93,0.18)] transition cursor-pointer"
+                className="group flex h-9 w-9 lg:w-full items-center justify-center gap-0.5 rounded-md border border-[#C8A45D]/60 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#192236] shadow-[0_0_12px_rgba(200,164,93,0.18)] transition cursor-pointer"
               >
-                <PanelLeftOpen className="h-4 w-4" />
+                <Compass className="h-3.5 w-3.5 text-[#F3DC9F] group-hover:hidden" />
+                <PanelLeftOpen className="hidden h-3.5 w-3.5 text-[#F3DC9F] group-hover:block" />
+                <ChevronRight className="h-2.5 w-2.5 text-[#C8A45D]/85 group-hover:text-[#F3DC9F]" />
               </button>
 
               <button
@@ -299,7 +301,7 @@ export function App() {
                     : 'Start Time-Lapse Simulation'
                 }
                 aria-label={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
-                className={`flex h-8 w-8 lg:w-10 flex-col items-center justify-center rounded-md border text-[8px] font-mono-tabular font-semibold transition cursor-pointer ${
+                className={`flex h-8 w-8 lg:w-full flex-col items-center justify-center rounded-md border text-[8px] font-mono-tabular font-semibold transition cursor-pointer ${
                   isPlaying
                     ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
                     : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
@@ -351,24 +353,32 @@ export function App() {
               })}
             </nav>
 
-            {/* Foot / Right Group: Mobile UTC + Fullscreen + Lunar Illumination */}
-            <div className="flex flex-row lg:flex-col items-center gap-1.5 shrink-0">
+            {/* Foot / Right Group: Mobile UTC + Fullscreen Nav Item + Lunar Illumination */}
+            <div className="flex flex-row lg:flex-col items-center gap-1.5 shrink-0 lg:w-full">
               <div className="flex sm:hidden items-center gap-1 rounded border border-[#C8A45D]/35 bg-[#101624] px-1.5 py-0.5 font-mono-tabular text-[9.5px] text-[#F3DC9F]">
                 <span>{currentDate.toISOString().slice(0, 10)}</span>
               </div>
 
               <button
+                id="toggle-fullscreen-btn"
                 type="button"
                 onClick={toggleFullscreen}
-                title="Toggle Browser Fullscreen"
+                title={isFullscreen ? 'Exit Browser Fullscreen' : 'Enter Browser Fullscreen'}
                 aria-label="Toggle Browser Fullscreen"
-                className="flex h-8 w-8 lg:w-10 items-center justify-center rounded border border-slate-800 bg-[#0D1320] text-[#F3DC9F] hover:border-[#C8A45D]/60 cursor-pointer"
+                className={`flex h-8 w-8 lg:h-auto lg:w-full flex-col items-center justify-center gap-1 rounded-md lg:py-2 lg:px-1 border transition cursor-pointer ${
+                  isFullscreen
+                    ? 'border-[#C8A45D]/60 bg-[#131B2C] text-[#F3DC9F]'
+                    : 'border-slate-800/90 bg-[#0A0E17] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
+                }`}
               >
                 {isFullscreen ? (
-                  <Minimize2 className="h-3.5 w-3.5" />
+                  <Minimize2 className="h-3.5 w-3.5 text-[#F3DC9F]" />
                 ) : (
-                  <Maximize2 className="h-3.5 w-3.5" />
+                  <Maximize2 className="h-3.5 w-3.5 text-[#C8A45D]" />
                 )}
+                <span className="hidden lg:inline font-mono-tabular text-[8px] font-semibold tracking-tight leading-none">
+                  {isFullscreen ? 'EXIT' : 'FULL'}
+                </span>
               </button>
 
               <div
@@ -383,24 +393,35 @@ export function App() {
             </div>
           </div>
         ) : (
-          /* EXPANDED MODE: Slim Persistent Top Header + Vertical Icon Rail + Full-Height Active Tab */
+          /* EXPANDED MODE: Two-Row Uncongested Top Header + Vertical Icon Rail + Full-Height Active Tab */
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            <header className="shrink-0 border-b border-[#C8A45D]/25 bg-[#090C14]/95 px-3 py-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded border border-[#C8A45D]/60 bg-[#121826] text-[#F3DC9F]">
-                  <Compass className="h-3.5 w-3.5" />
-                </div>
-                <h1 className="truncate text-xs font-bold tracking-wider text-[#F3DC9F]">
-                  ASTRALIS <span className="text-[#C8A45D]/60">//</span> TERMINAL
-                </h1>
-              </div>
+            <header className="shrink-0 border-b border-[#C8A45D]/25 bg-[#090C14]/95 px-3 py-2.5 flex flex-col gap-2">
+              {/* Row 1: Combined Logo/Collapse Button + Full Title + Play/Idle Pill */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    id="logo-toggle-sidebar-btn"
+                    type="button"
+                    onClick={toggleSidebar}
+                    aria-label="Collapse side panel"
+                    title="Collapse Side Panel for Full Astrolabe View (⌘B or [)"
+                    className="group flex h-7 shrink-0 items-center gap-1 rounded border border-[#C8A45D]/60 bg-[#121826] px-2 text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#192236] transition cursor-pointer"
+                  >
+                    <Compass className="h-3.5 w-3.5 text-[#F3DC9F] group-hover:hidden" />
+                    <PanelLeftClose className="hidden h-3.5 w-3.5 text-[#F3DC9F] group-hover:block" />
+                    <ChevronLeft className="h-3 w-3 text-[#C8A45D]/85 group-hover:text-[#F3DC9F]" />
+                  </button>
 
-              <div className="flex items-center gap-1.5 font-mono-tabular text-[11px] shrink-0">
+                  <h1 className="truncate text-xs font-bold tracking-wider text-[#F3DC9F]">
+                    ASTRALIS <span className="text-[#C8A45D]/60">//</span> TERMINAL
+                  </h1>
+                </div>
+
                 <button
                   type="button"
                   onClick={() => setIsPlaying((p) => !p)}
                   title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
-                  className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+                  className={`shrink-0 flex items-center gap-1.5 rounded border px-2.5 py-1 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
                     isPlaying
                       ? 'border-[#F3DC9F]/80 bg-amber-500/25 text-[#F3DC9F]'
                       : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
@@ -413,40 +434,18 @@ export function App() {
                   )}
                   <span>{isPlaying ? speedLabel : 'IDLE'}</span>
                 </button>
+              </div>
 
-                <div className="hidden sm:flex items-center gap-1 rounded border border-[#C8A45D]/35 bg-[#101624] px-2 py-0.5 text-[10.5px] text-[#F3DC9F]">
+              {/* Row 2: Secondary UTC Date Chip & Ephemeris Epoch Readout */}
+              <div className="flex items-center justify-between gap-2 font-mono-tabular">
+                <div className="flex items-center gap-1.5 rounded border border-[#C8A45D]/35 bg-[#101624] px-2.5 py-1 text-[10.5px] text-[#F3DC9F]">
                   <Clock className="h-3 w-3 text-[#C8A45D]" />
-                  <span>{currentDate.toISOString().replace('T', ' ').slice(0, 16)}Z</span>
+                  <span>{currentDate.toISOString().replace('T', ' ').slice(0, 16)} UTC</span>
                 </div>
 
-                <button
-                  id="toggle-fullscreen-btn"
-                  type="button"
-                  onClick={toggleFullscreen}
-                  className="flex items-center gap-1 rounded border border-[#C8A45D]/50 bg-[#141C2E] px-2 py-0.5 text-[10px] font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] cursor-pointer"
-                  title="Toggle Browser Fullscreen"
-                >
-                  {isFullscreen ? (
-                    <>
-                      <Minimize2 className="h-3 w-3" /> EXIT
-                    </>
-                  ) : (
-                    <>
-                      <Maximize2 className="h-3 w-3" /> FULL
-                    </>
-                  )}
-                </button>
-
-                <button
-                  id="collapse-sidebar-btn"
-                  type="button"
-                  onClick={toggleSidebar}
-                  aria-label="Collapse side panel"
-                  title="Collapse Side Panel for Full Astrolabe View (⌘B or [)"
-                  className="flex items-center justify-center rounded border border-slate-700/90 bg-[#0D1320] p-1 text-slate-300 hover:border-[#C8A45D] hover:text-[#F3DC9F] transition cursor-pointer"
-                >
-                  <PanelLeftClose className="h-3.5 w-3.5" />
-                </button>
+                <span className="text-[10px] text-slate-500 truncate">
+                  JD {snapshot.julianDay.toFixed(2)}
+                </span>
               </div>
             </header>
 
@@ -500,15 +499,38 @@ export function App() {
                   })}
                 </div>
 
-                {/* Subtle Lunar Illumination Readout at Rail Foot */}
-                <div
-                  title={`${snapshot.lunar.phaseName} (${snapshot.lunar.illuminationPct.toFixed(0)}% Illumination)`}
-                  className="flex flex-col items-center gap-0.5 rounded border border-slate-800/80 bg-[#0A0E17] px-1.5 py-1.5 text-center w-full"
-                >
-                  <Moon className="h-3 w-3 text-[#C8A45D]" />
-                  <span className="font-mono-tabular text-[8.5px] font-semibold text-[#F3DC9F] leading-none">
-                    {snapshot.lunar.illuminationPct.toFixed(0)}%
-                  </span>
+                {/* Bottom Utility Stack: Fullscreen Toggle + Lunar Illumination */}
+                <div className="w-full space-y-1.5">
+                  <button
+                    id="toggle-fullscreen-btn"
+                    type="button"
+                    onClick={toggleFullscreen}
+                    title={isFullscreen ? 'Exit Browser Fullscreen' : 'Enter Browser Fullscreen'}
+                    className={`w-full flex flex-col items-center justify-center gap-1 rounded-md py-2 px-1 border transition cursor-pointer ${
+                      isFullscreen
+                        ? 'border-[#C8A45D]/60 bg-[#131B2C] text-[#F3DC9F]'
+                        : 'border-slate-800/90 bg-[#0A0E17] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
+                    }`}
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 className="h-3.5 w-3.5 text-[#F3DC9F]" />
+                    ) : (
+                      <Maximize2 className="h-3.5 w-3.5 text-[#C8A45D]" />
+                    )}
+                    <span className="font-mono-tabular text-[8.5px] font-semibold tracking-tight leading-none">
+                      {isFullscreen ? 'EXIT' : 'FULL'}
+                    </span>
+                  </button>
+
+                  <div
+                    title={`${snapshot.lunar.phaseName} (${snapshot.lunar.illuminationPct.toFixed(0)}% Illumination)`}
+                    className="flex flex-col items-center gap-0.5 rounded border border-slate-800/80 bg-[#0A0E17] px-1.5 py-1.5 text-center w-full"
+                  >
+                    <Moon className="h-3 w-3 text-[#C8A45D]" />
+                    <span className="font-mono-tabular text-[8.5px] font-semibold text-[#F3DC9F] leading-none">
+                      {snapshot.lunar.illuminationPct.toFixed(0)}%
+                    </span>
+                  </div>
                 </div>
               </nav>
 
@@ -572,7 +594,6 @@ export function App() {
           showShadowZones={showShadowZones}
           viewMode={viewMode}
           isSidebarCollapsed={isSidebarCollapsed}
-          onToggleSidebar={toggleSidebar}
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           playbackSpeedLabel={speedLabel}

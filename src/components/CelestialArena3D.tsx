@@ -10,7 +10,6 @@ import {
   Focus,
   Layers,
   MousePointer2,
-  PanelLeftOpen,
   Pause,
   Play,
   RotateCcw,
@@ -66,7 +65,6 @@ interface CelestialArena3DProps {
   showShadowZones: boolean;
   viewMode: ViewCoordinateMode;
   isSidebarCollapsed?: boolean;
-  onToggleSidebar?: () => void;
   isPlaying?: boolean;
   onTogglePlay?: () => void;
   playbackSpeedLabel?: string;
@@ -1873,7 +1871,6 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   showShadowZones,
   viewMode,
   isSidebarCollapsed = false,
-  onToggleSidebar,
   isPlaying = false,
   onTogglePlay,
   playbackSpeedLabel,
@@ -2421,18 +2418,6 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         <div className="flex flex-wrap items-center justify-end gap-2">
           {isSidebarCollapsed && (
             <div className="pointer-events-auto hidden sm:flex items-center gap-1.5 rounded-md border border-[#C8A45D]/40 bg-[#0B0F17]/94 px-2 py-1.5 font-mono-tabular text-[10.5px] backdrop-blur-md shadow-xl">
-              {onToggleSidebar && (
-                <button
-                  type="button"
-                  onClick={onToggleSidebar}
-                  className="flex items-center gap-1 rounded border border-[#C8A45D]/50 bg-[#131B2C] px-2 py-0.5 font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] cursor-pointer"
-                  title="Expand Side Panel (⌘B or [)"
-                >
-                  <PanelLeftOpen className="h-3.5 w-3.5 text-[#C8A45D]" />
-                  <span>Panel</span>
-                </button>
-              )}
-
               <div className="flex items-center gap-1 rounded border border-slate-800 bg-[#101624] px-2 py-0.5 text-[#F3DC9F]">
                 <Clock className="h-3 w-3 text-[#C8A45D]" />
                 <span>{snapshot.date.toISOString().replace('T', ' ').slice(0, 16)}Z</span>
