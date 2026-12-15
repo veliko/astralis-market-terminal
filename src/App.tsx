@@ -53,7 +53,6 @@ export function App() {
 
   // Lifted 3D Astrolabe scene filter & coordinate state (controlled from left 1/3 pane)
   const [aspectFilter, setAspectFilter] = useState<AspectFilterMode>('ALL');
-  const [macroOnly, setMacroOnly] = useState(false);
   const [showShadowZones, setShowShadowZones] = useState(true);
   const [viewMode, setViewMode] = useState<ViewCoordinateMode>('GEOCENTRIC');
 
@@ -534,8 +533,6 @@ export function App() {
                     bookmarks={bookmarks}
                     aspectFilter={aspectFilter}
                     onChangeAspectFilter={setAspectFilter}
-                    macroOnly={macroOnly}
-                    onToggleMacroOnly={() => setMacroOnly((v) => !v)}
                     showShadowZones={showShadowZones}
                     onToggleShadowZones={() => setShowShadowZones((v) => !v)}
                     viewMode={viewMode}
@@ -574,7 +571,6 @@ export function App() {
           onSelectBody={setSelectedBody}
           onJumpToDate={handleSetDate}
           aspectFilter={aspectFilter}
-          macroOnly={macroOnly}
           showShadowZones={showShadowZones}
           viewMode={viewMode}
           isSidebarCollapsed={isSidebarCollapsed}

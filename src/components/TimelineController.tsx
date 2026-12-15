@@ -9,7 +9,6 @@ import {
   Gauge,
   Globe,
   Moon,
-  Orbit,
   Pause,
   Play,
   Rewind,
@@ -38,8 +37,6 @@ interface TimelineControllerProps {
   bookmarks: MacroBookmark[];
   aspectFilter: AspectFilterMode;
   onChangeAspectFilter: (mode: AspectFilterMode) => void;
-  macroOnly: boolean;
-  onToggleMacroOnly: () => void;
   showShadowZones: boolean;
   onToggleShadowZones: () => void;
   viewMode: ViewCoordinateMode;
@@ -98,8 +95,6 @@ export const TimelineController: React.FC<TimelineControllerProps> = ({
   bookmarks,
   aspectFilter,
   onChangeAspectFilter,
-  macroOnly,
-  onToggleMacroOnly,
   showShadowZones,
   onToggleShadowZones,
   viewMode,
@@ -323,7 +318,7 @@ export const TimelineController: React.FC<TimelineControllerProps> = ({
             10-Year Ephemeris Horizon (±5Y)
           </span>
           <span className="font-mono-tabular text-[11px] text-slate-400">
-            JD {snapshot.julianDay.toFixed(3)}
+            {new Date(minMs).getUTCFullYear()} — {new Date(maxMs).getUTCFullYear()}
           </span>
         </div>
 
@@ -413,98 +408,126 @@ export const TimelineController: React.FC<TimelineControllerProps> = ({
         </div>
       </div>
 
-      {/* 3. 3D ASTROLABE OPTICS, COORDINATE FRAME & LAYER FILTERS */}
+      {/* 3. 3D ASTROLABE OPTICS & COORDINATE FRAME */}
       <div className="terminal-panel rounded-lg p-4 space-y-3.5">
-        <div className="flex items-center gap-1.5 font-mono-tabular text-[10px] font-semibold uppercase tracking-widest text-[#C8A45D]">
-          <Filter className="h-3.5 w-3.5" /> 3D Astrolabe Optics &amp; Layer Filters
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 font-mono-tabular text-[10px] font-semibold uppercase tracking-widest text-[#C8A45D]">
+            <Filter className="h-3.5 w-3.5" /> 3D Astrolabe Optics
+          </div>
+          <span className="font-mono-tabular text-[10px] text-slate-500">
+            Scene Geometry
+          </span>
         </div>
 
-        {/* Coordinate Frame Selector */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('GEOCENTRIC')}
-            className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-              viewMode === 'GEOCENTRIC'
-                ? 'border-[#C8A45D]/70 bg-[#151E30] text-[#F3DC9F] shadow-[0_0_12px_rgba(200,164,93,0.18)]'
-                : 'border-slate-800 bg-[#090D15] text-slate-400 hover:text-slate-200'
-            }`}
+        {/* Coordinate Frame Segmented Control */}
+        <div className="space-y-1.5">
+          <div className="font-mono-tabular text-[9.5px] uppercase tracking-wider text-slate-400">
+            Coordinate Frame
+          </div>
+          <div
+            role="group"
+            aria-label="Coordinate frame selector"
+            className="grid grid-cols-2 gap-1 rounded-md border border-slate-800/90 bg-[#070A11] p-1"
           >
-            <Globe className="h-3.5 w-3.5 text-sky-400" /> Geocentric Arena
-          </button>
+            <button
+              type="button"
+              onClick={() => onChangeViewMode('GEOCENTRIC')}
+              className={`flex items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'GEOCENTRIC'
+                  ? 'border border-[#C8A45D]/60 bg-[#151E30] text-[#F3DC9F] shadow-sm'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5 text-sky-400" /> Geocentric
+            </button>
 
-          <button
-            id="toggle-coordinate-view"
-            type="button"
-            onClick={() =>
-              onChangeViewMode(viewMode === 'GEOCENTRIC' ? 'HELIOCENTRIC' : 'GEOCENTRIC')
-            }
-            className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold transition cursor-pointer ${
-              viewMode === 'HELIOCENTRIC'
-                ? 'border-sky-400/65 bg-sky-500/20 text-sky-200 shadow-[0_0_12px_rgba(56,189,248,0.2)]'
-                : 'border-slate-800 bg-[#090D15] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <SunMedium className="h-3.5 w-3.5 text-amber-400" /> Helio + Sightlines
-          </button>
+            <button
+              id="toggle-coordinate-view"
+              type="button"
+              onClick={() => onChangeViewMode('HELIOCENTRIC')}
+              className={`flex items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                viewMode === 'HELIOCENTRIC'
+                  ? 'border border-sky-400/55 bg-sky-500/20 text-sky-200 shadow-sm'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <SunMedium className="h-3.5 w-3.5 text-amber-400" /> Helio + Sightlines
+            </button>
+          </div>
         </div>
 
-        {/* Aspect & Layer Toggles */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            id="filter-all-aspects"
-            type="button"
-            onClick={() => onChangeAspectFilter('ALL')}
-            className={`rounded-md border px-3 py-2 text-xs font-medium transition cursor-pointer ${
-              aspectFilter === 'ALL'
-                ? 'bg-[#C8A45D]/20 text-[#F3DC9F] border-[#C8A45D]/60'
-                : 'border-slate-800 bg-[#090D15] text-slate-400 hover:text-slate-200'
-            }`}
+        {/* Aspect Chords 3-Way Segmented Control */}
+        <div className="space-y-1.5">
+          <div className="font-mono-tabular text-[9.5px] uppercase tracking-wider text-slate-400">
+            Aspect Chords
+          </div>
+          <div
+            role="group"
+            aria-label="Aspect chord filter"
+            className="grid grid-cols-3 gap-1 rounded-md border border-slate-800/90 bg-[#070A11] p-1 text-xs"
           >
-            All Aspects
-          </button>
+            <button
+              id="filter-all-aspects"
+              type="button"
+              onClick={() => onChangeAspectFilter('ALL')}
+              className={`rounded px-2 py-1.5 font-medium transition cursor-pointer ${
+                aspectFilter === 'ALL'
+                  ? 'border border-[#C8A45D]/55 bg-[#C8A45D]/20 text-[#F3DC9F] font-semibold'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              All Chords
+            </button>
 
-          <button
-            id="filter-hard-aspects"
-            type="button"
-            onClick={() =>
-              onChangeAspectFilter(aspectFilter === 'HARD_ONLY' ? 'ALL' : 'HARD_ONLY')
-            }
-            className={`rounded-md border px-3 py-2 text-xs font-medium transition cursor-pointer ${
-              aspectFilter === 'HARD_ONLY'
-                ? 'bg-red-500/20 text-red-200 border-red-500/55'
-                : 'border-slate-800 bg-[#090D15] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Hard / Volatility Only
-          </button>
+            <button
+              id="filter-hard-aspects"
+              type="button"
+              onClick={() => onChangeAspectFilter('HARD_ONLY')}
+              className={`rounded px-2 py-1.5 font-medium transition cursor-pointer ${
+                aspectFilter === 'HARD_ONLY'
+                  ? 'border border-rose-500/55 bg-rose-500/20 text-rose-200 font-semibold'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Hard Only
+            </button>
 
-          <button
-            id="filter-macro-only"
-            type="button"
-            onClick={onToggleMacroOnly}
-            className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition cursor-pointer ${
-              macroOnly
-                ? 'bg-amber-500/20 text-amber-200 border-amber-500/55'
-                : 'border-slate-800 bg-[#090D15] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Orbit className="h-3.5 w-3.5" /> Macro Planets Only
-          </button>
+            <button
+              id="filter-none-aspects"
+              type="button"
+              onClick={() => onChangeAspectFilter('NONE')}
+              className={`rounded px-2 py-1.5 font-medium transition cursor-pointer ${
+                aspectFilter === 'NONE'
+                  ? 'border border-slate-600 bg-slate-800 text-slate-200 font-semibold'
+                  : 'border border-transparent text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Hidden
+            </button>
+          </div>
+        </div>
 
-          <button
-            id="filter-shadow-zones"
-            type="button"
-            onClick={onToggleShadowZones}
-            className={`flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-medium transition cursor-pointer ${
+        {/* Retrograde Shadow Zone Arcs Toggle Row */}
+        <button
+          id="filter-shadow-zones"
+          type="button"
+          onClick={onToggleShadowZones}
+          className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-800/90 bg-[#080C14] px-3 py-2 text-xs transition hover:border-slate-700 cursor-pointer"
+        >
+          <span className="flex items-center gap-2 font-medium text-slate-200">
+            <Sparkles className="h-3.5 w-3.5 text-rose-400" />
+            <span>Retrograde Shadow Zone Arcs</span>
+          </span>
+          <span
+            className={`rounded px-2 py-0.5 font-mono-tabular text-[10px] font-bold ${
               showShadowZones
-                ? 'bg-rose-500/15 text-rose-200 border-rose-500/45'
-                : 'border-slate-800 bg-[#090D15] text-slate-400 hover:text-slate-200'
+                ? 'bg-rose-500/20 text-rose-200 border border-rose-500/45'
+                : 'bg-slate-800/80 text-slate-400 border border-slate-700'
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5" /> Rx Shadow Zones
-          </button>
-        </div>
+            {showShadowZones ? 'ON' : 'OFF'}
+          </span>
+        </button>
       </div>
 
       {/* 4. LIVE REGIME POSTURE & SPACIOUS 2x2 KPI TELEMETRY SNAPSHOT */}
