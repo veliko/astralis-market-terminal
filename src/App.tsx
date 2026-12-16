@@ -524,19 +524,7 @@ export function App() {
                     currentDate={currentDate}
                     referenceNow={referenceNow}
                     onChangeDate={handleSetDate}
-                    isPlaying={isPlaying}
-                    onTogglePlay={() => setIsPlaying((p) => !p)}
-                    playbackSpeed={playbackSpeed}
-                    onChangeSpeed={setPlaybackSpeed}
-                    playbackReverse={playbackReverse}
-                    onToggleReverse={() => setPlaybackReverse((r) => !r)}
                     bookmarks={bookmarks}
-                    aspectFilter={aspectFilter}
-                    onChangeAspectFilter={setAspectFilter}
-                    showShadowZones={showShadowZones}
-                    onToggleShadowZones={() => setShowShadowZones((v) => !v)}
-                    viewMode={viewMode}
-                    onChangeViewMode={setViewMode}
                     snapshot={snapshot}
                     briefing={briefing}
                     onSelectBody={setSelectedBody}
@@ -571,8 +559,20 @@ export function App() {
           onSelectBody={setSelectedBody}
           onJumpToDate={handleSetDate}
           aspectFilter={aspectFilter}
+          onChangeAspectFilter={setAspectFilter}
           showShadowZones={showShadowZones}
+          onToggleShadowZones={() => setShowShadowZones((v) => !v)}
           viewMode={viewMode}
+          onChangeViewMode={setViewMode}
+          currentDate={currentDate}
+          referenceNow={referenceNow}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          playbackSpeed={playbackSpeed}
+          onChangeSpeed={setPlaybackSpeed}
+          playbackReverse={playbackReverse}
+          onToggleReverse={() => setPlaybackReverse((r) => !r)}
+          bookmarks={bookmarks}
           isSidebarCollapsed={isSidebarCollapsed}
         />
       </div>

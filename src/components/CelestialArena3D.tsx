@@ -2,16 +2,26 @@ import { Line, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import {
+  CalendarClock,
   Check,
   ChevronDown,
   ChevronUp,
   Clock,
   Compass,
   Eye,
+  FastForward,
   Focus,
+  Globe,
   Layers,
+  Moon,
   MousePointer2,
+  Pause,
+  Play,
+  Rewind,
   RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  SunMedium,
   Touchpad,
   X,
 } from 'lucide-react';
@@ -40,7 +50,9 @@ import {
   type BodyTelemetry,
   type EphemerisSnapshot,
   type InfluenceScale,
+  type MacroBookmark,
 } from '../lib/ephemeris';
+import type { PlaybackSpeedDaysPerSec } from './TimelineController';
 
 export type AspectFilterMode = 'ALL' | 'HARD_ONLY' | 'NONE';
 export type ViewCoordinateMode = 'GEOCENTRIC' | 'HELIOCENTRIC';
@@ -52,6 +64,22 @@ type HoveredSceneTarget =
   | { kind: 'ASPECT'; aspectId: string };
 
 const NODAL_AXIS_ASPECT_ID = '__NODAL_AXIS__';
+const MS_PER_HOUR = 3_600_000;
+const MS_PER_DAY = 86_400_000;
+const FIVE_YEARS_MS = 5 * 365.25 * MS_PER_DAY;
+
+function toUtcDatetimeLocalValue(date: Date): string {
+  return date.toISOString().slice(0, 16);
+}
+
+function formatCompactOffset(deltaDays: number): string {
+  if (Math.abs(deltaDays) < 0.05) return 'LIVE';
+  const sign = deltaDays > 0 ? '+' : '-';
+  const abs = Math.abs(deltaDays);
+  if (abs >= 365.25) return `${sign}${(abs / 365.25).toFixed(1)}y`;
+  if (abs >= 10) return `${sign}${Math.round(abs)}d`;
+  return `${sign}${abs.toFixed(1)}d`;
+}
 
 interface CelestialArena3DProps {
   snapshot: EphemerisSnapshot;
@@ -59,8 +87,20 @@ interface CelestialArena3DProps {
   onSelectBody: (body: BodyId | null) => void;
   onJumpToDate: (date: Date) => void;
   aspectFilter: AspectFilterMode;
+  onChangeAspectFilter: (mode: AspectFilterMode) => void;
   showShadowZones: boolean;
+  onToggleShadowZones: () => void;
   viewMode: ViewCoordinateMode;
+  onChangeViewMode: (mode: ViewCoordinateMode) => void;
+  currentDate: Date;
+  referenceNow: Date;
+  isPlaying: boolean;
+  onTogglePlay: () => void;
+  playbackSpeed: PlaybackSpeedDaysPerSec;
+  onChangeSpeed: (speed: PlaybackSpeedDaysPerSec) => void;
+  playbackReverse: boolean;
+  onToggleReverse: () => void;
+  bookmarks: MacroBookmark[];
   isSidebarCollapsed?: boolean;
 }
 
@@ -1860,14 +1900,28 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   onSelectBody,
   onJumpToDate,
   aspectFilter,
+  onChangeAspectFilter,
   showShadowZones,
+  onToggleShadowZones,
   viewMode,
+  onChangeViewMode,
+  currentDate,
+  referenceNow,
+  isPlaying,
+  onTogglePlay,
+  playbackSpeed,
+  onChangeSpeed,
+  playbackReverse,
+  onToggleReverse,
+  bookmarks,
   isSidebarCollapsed = false,
 }) => {
   const [labelDensity, setLabelDensity] = useState<LabelDensityMode>('FULL');
   const [activeScales, setActiveScales] =
     useState<Record<InfluenceScale, boolean>>(ALL_SCALES_ACTIVE);
-  const [hierarchyExpanded, setHierarchyExpanded] = useState(true);
+  const [opticsMenuOpen, setOpticsMenuOpen] = useState(false);
+  const [hierarchyExpanded, setHierarchyExpanded] = useState(false);
+  const [temporalExpanded, setTemporalExpanded] = useState(false);
   const [inputMode, setInputMode] = useState<PointerInputMode>('TRACKPAD');
   const [activeCameraView, setActiveCameraView] = useState<
     'PERSPECTIVE' | 'TOPDOWN' | 'FREE'
@@ -1881,6 +1935,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
 
   const hudDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const viewportRef = useRef<HTMLElement | null>(null);
+  const leftClusterRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const pointerPosRef = useRef<{ x: number; y: number }>({ x: 260, y: 180 });
   const pointerDownRef = useRef<{ active: boolean; x: number; y: number }>({
@@ -1888,6 +1943,81 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     x: 0,
     y: 0,
   });
+
+  const minMs = referenceNow.getTime() - FIVE_YEARS_MS;
+  const maxMs = referenceNow.getTime() + FIVE_YEARS_MS;
+  const clampedMs = Math.max(minMs, Math.min(maxMs, currentDate.getTime()));
+  const deltaDaysFromNow = (currentDate.getTime() - referenceNow.getTime()) / MS_PER_DAY;
+
+  const yearTicks = useMemo(() => {
+    const startYear = new Date(minMs).getUTCFullYear() + 1;
+    const endYear = new Date(maxMs).getUTCFullYear();
+    const ticks: Array<{ year: number; pct: number }> = [];
+    for (let y = startYear; y <= endYear; y++) {
+      const t = Date.UTC(y, 0, 1);
+      if (t >= minMs && t <= maxMs) {
+        ticks.push({
+          year: y,
+          pct: ((t - minMs) / (maxMs - minMs)) * 100,
+        });
+      }
+    }
+    return ticks;
+  }, [minMs, maxMs]);
+
+  const monthMinorTicks = useMemo(() => {
+    const startYear = new Date(minMs).getUTCFullYear();
+    const endYear = new Date(maxMs).getUTCFullYear();
+    const pcts: number[] = [];
+    for (let y = startYear; y <= endYear; y++) {
+      for (const m of [3, 6, 9]) {
+        const t = Date.UTC(y, m, 1);
+        if (t >= minMs && t <= maxMs) {
+          pcts.push(((t - minMs) / (maxMs - minMs)) * 100);
+        }
+      }
+    }
+    return pcts;
+  }, [minMs, maxMs]);
+
+  const stepByMs = useCallback(
+    (deltaMs: number) => {
+      const nextMs = Math.max(minMs, Math.min(maxMs, currentDate.getTime() + deltaMs));
+      onJumpToDate(new Date(nextMs));
+    },
+    [minMs, maxMs, currentDate, onJumpToDate],
+  );
+
+  const hasCustomOptics =
+    viewMode !== 'GEOCENTRIC' ||
+    aspectFilter !== 'ALL' ||
+    !showShadowZones ||
+    labelDensity !== 'FULL' ||
+    activeCameraView === 'TOPDOWN';
+
+  useEffect(() => {
+    if (!opticsMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        leftClusterRef.current &&
+        e.target instanceof Node &&
+        !leftClusterRef.current.contains(e.target)
+      ) {
+        setOpticsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpticsMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [opticsMenuOpen]);
 
   const handleHoverBodyStart = useCallback((bodyId: BodyId) => {
     setHoveredTarget((prev) =>
@@ -2333,52 +2463,612 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         hoveredTarget && !isDragging ? 'cursor-pointer' : ''
       }`}
     >
-      {/* Top Overlay: Left Unified Influence Layers HUD + Right Camera & Trackpad Toolbar */}
+      {/* Top Overlay: Left Compressed [Optics/HUD Icon Dropdown + Influence Hierarchy Dropdown] | Right [Slim Expandable Temporal Transport + Planet Inspector] */}
       <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2">
-        <div className="flex flex-col gap-2 w-[332px] sm:w-[364px] max-w-[calc(100vw-24px)]">
-          {/* Unified 4-Layer Influence Hierarchy Stack (Single Source of Truth) */}
-          <div className="pointer-events-auto rounded-md border border-[#C8A45D]/35 bg-[#090D16]/94 p-2.5 backdrop-blur-md shadow-2xl">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0">
+        {/* TOP-LEFT CORNER: Icon Dropdown (HUD, Camera View & 3D Astrolabe Optics) + Influence Hierarchy Dropdown */}
+        <div
+          ref={leftClusterRef}
+          className="flex flex-col items-start gap-1.5 max-w-[calc(100vw-24px)]"
+        >
+          <div className="pointer-events-auto relative flex items-center gap-1.5">
+            {/* 1. Icon Dropdown Button: View, HUD & 3D Astrolabe Optics */}
+            <button
+              id="astrolabe-optics-dropdown-btn"
+              type="button"
+              onClick={() => {
+                setOpticsMenuOpen((open) => {
+                  const next = !open;
+                  if (next) setHierarchyExpanded(false);
+                  return next;
+                });
+              }}
+              aria-expanded={opticsMenuOpen}
+              aria-label="3D Astrolabe Optics, Camera View & HUD Settings"
+              title="View, HUD & 3D Astrolabe Optics"
+              className={`relative flex h-8 items-center gap-1 rounded-md border px-2.5 backdrop-blur-md shadow-xl transition cursor-pointer ${
+                opticsMenuOpen
+                  ? 'border-[#F3DC9F]/80 bg-[#131B2C]/96 text-[#F3DC9F] shadow-[0_0_14px_rgba(200,164,93,0.25)]'
+                  : 'border-[#C8A45D]/35 bg-[#090D16]/94 text-slate-200 hover:border-[#C8A45D]/70 hover:text-[#F3DC9F]'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#C8A45D]" />
+              {opticsMenuOpen ? (
+                <ChevronUp className="h-3 w-3 text-[#F3DC9F]" />
+              ) : (
+                <ChevronDown className="h-3 w-3 text-slate-400" />
+              )}
+              {hasCustomOptics && (
+                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-[#07090E]" />
+              )}
+            </button>
+
+            {/* 2. Influence Hierarchy Dropdown Trigger (Lives directly next to Optics Icon Button) */}
+            <div
+              className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 backdrop-blur-md shadow-xl transition ${
+                hierarchyExpanded
+                  ? 'border-[#F3DC9F]/75 bg-[#111827]/96'
+                  : 'border-[#C8A45D]/35 bg-[#090D16]/94 hover:border-[#C8A45D]/65'
+              }`}
+            >
+              <button
+                id="influence-hierarchy-dropdown-btn"
+                type="button"
+                onClick={() => {
+                  setHierarchyExpanded((open) => {
+                    const next = !open;
+                    if (next) setOpticsMenuOpen(false);
+                    return next;
+                  });
+                }}
+                aria-expanded={hierarchyExpanded}
+                title="Toggle Influence Hierarchy Layers"
+                className="flex h-full items-center gap-1.5 cursor-pointer"
+              >
                 <Layers className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]" />
                 <span className="font-mono-tabular text-[10.5px] font-bold uppercase tracking-wider text-[#F3DC9F] whitespace-nowrap">
                   Influence Hierarchy
                 </span>
-                {!hierarchyExpanded && !allScalesActive && (
-                  <span className="truncate rounded border border-[#C8A45D]/40 bg-[#C8A45D]/15 px-1.5 py-[0.5px] font-mono-tabular text-[9px] font-semibold text-[#F3DC9F]">
+                {!allScalesActive ? (
+                  <span className="rounded border border-[#C8A45D]/45 bg-[#C8A45D]/15 px-1.5 py-[0.5px] font-mono-tabular text-[9px] font-semibold text-[#F3DC9F]">
                     {(['GRAND', 'CYCLICAL', 'SWING', 'DAILY'] as InfluenceScale[])
                       .filter((s) => activeScales[s])
                       .map((s) => s.slice(0, 3))
                       .join('+')}
                   </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0 font-mono-tabular text-[9.5px]">
-                {!allScalesActive ? (
-                  <button
-                    type="button"
-                    onClick={resetAllScales}
-                    className="rounded border border-[#C8A45D]/60 bg-[#C8A45D]/20 px-2 py-0.5 font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#C8A45D]/30 transition cursor-pointer"
-                    title="Show all 4 timeframe layers"
-                  >
-                    All Layers
-                  </button>
                 ) : (
-                  <span className="text-[9px] text-slate-500">All 4 Active</span>
+                  <span className="font-mono-tabular text-[9px] text-slate-400">
+                    All 4
+                  </span>
                 )}
+                {hierarchyExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5 text-[#F3DC9F]" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                )}
+              </button>
 
+              {!allScalesActive && (
                 <button
                   type="button"
-                  onClick={() => setHierarchyExpanded((v) => !v)}
-                  className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-[#F3DC9F] cursor-pointer"
-                  title={
-                    hierarchyExpanded
-                      ? 'Collapse Influence Hierarchy'
-                      : 'Expand Influence Hierarchy'
-                  }
+                  onClick={resetAllScales}
+                  className="ml-0.5 rounded border border-[#C8A45D]/60 bg-[#C8A45D]/20 px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#C8A45D]/35 transition cursor-pointer"
+                  title="Reset to all 4 timeframe layers"
                 >
-                  {hierarchyExpanded ? (
+                  Reset
+                </button>
+              )}
+            </div>
+
+            {/* POPOVER A: View Selector, HUD Density & 3D Astrolabe Optics */}
+            {opticsMenuOpen && (
+              <div
+                role="dialog"
+                aria-label="View, HUD and 3D Astrolabe Optics"
+                className="absolute top-full left-0 mt-1.5 z-30 w-72 max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/45 bg-[#090D16]/96 p-3 backdrop-blur-xl shadow-2xl space-y-3"
+              >
+                <div className="flex items-center justify-between border-b border-slate-800/85 pb-2">
+                  <span className="font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
+                    View, HUD &amp; 3D Optics
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setOpticsMenuOpen(false)}
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    aria-label="Close optics menu"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {/* Camera View Preset + Recenter */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                    <span>Camera View</span>
+                    <button
+                      id="camera-reset-btn"
+                      type="button"
+                      onClick={() =>
+                        setCameraPreset((p) => ({ mode: 'RECENTER', seq: p.seq + 1 }))
+                      }
+                      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[9.5px] font-semibold text-[#E3C582] hover:bg-slate-800/90 hover:text-[#F3DC9F] cursor-pointer"
+                      title="Recenter Pan Target to Origin (or double-click floor)"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" /> Center Origin
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[11px]">
+                    <button
+                      id="camera-perspective-btn"
+                      type="button"
+                      onClick={() => {
+                        setActiveCameraView('PERSPECTIVE');
+                        setCameraPreset((p) => ({ mode: 'PERSPECTIVE', seq: p.seq + 1 }));
+                      }}
+                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition cursor-pointer ${
+                        activeCameraView === 'PERSPECTIVE'
+                          ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
+                          : 'border border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Compass className="h-3.5 w-3.5 text-[#C8A45D]" /> 3D Tilt
+                    </button>
+                    <button
+                      id="camera-topdown-btn"
+                      type="button"
+                      onClick={() => {
+                        setActiveCameraView('TOPDOWN');
+                        setCameraPreset((p) => ({ mode: 'TOPDOWN', seq: p.seq + 1 }));
+                      }}
+                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition cursor-pointer ${
+                        activeCameraView === 'TOPDOWN'
+                          ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
+                          : 'border border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Focus className="h-3.5 w-3.5 text-[#C8A45D]" /> Top-Down
+                    </button>
+                  </div>
+                </div>
+
+                {/* Coordinate Frame (from 3D Astrolabe Optics) */}
+                <div className="space-y-1">
+                  <div className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                    Coordinate Frame
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => onChangeViewMode('GEOCENTRIC')}
+                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition cursor-pointer ${
+                        viewMode === 'GEOCENTRIC'
+                          ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
+                          : 'border border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <Globe className="h-3.5 w-3.5 text-sky-400" /> Geocentric
+                    </button>
+                    <button
+                      id="toggle-coordinate-view"
+                      type="button"
+                      onClick={() => onChangeViewMode('HELIOCENTRIC')}
+                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition cursor-pointer ${
+                        viewMode === 'HELIOCENTRIC'
+                          ? 'border border-sky-400/55 bg-sky-500/20 text-sky-200 font-semibold'
+                          : 'border border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      <SunMedium className="h-3.5 w-3.5 text-amber-400" /> Helio + Sight
+                    </button>
+                  </div>
+                </div>
+
+                {/* Aspect Chords Filter */}
+                <div className="space-y-1">
+                  <div className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                    Aspect Chords
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[11px]">
+                    <button
+                      id="filter-all-aspects"
+                      type="button"
+                      onClick={() => onChangeAspectFilter('ALL')}
+                      className={`rounded px-2 py-1 transition cursor-pointer ${
+                        aspectFilter === 'ALL'
+                          ? 'border border-[#C8A45D]/55 bg-[#C8A45D]/20 text-[#F3DC9F] font-semibold'
+                          : 'border border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      All Chords
+                    </button>
+                    <button
+                      id="filter-hard-aspects"
+                      type="button"
+                      onClick={() => onChangeAspectFilter('HARD_ONLY')}
+                      className={`rounded px-2 py-1 transition cursor-pointer ${
+                        aspectFilter === 'HARD_ONLY'
+                          ? 'border border-rose-500/55 bg-rose-500/20 text-rose-200 font-semibold'
+                          : 'border border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Hard Only
+                    </button>
+                    <button
+                      id="filter-none-aspects"
+                      type="button"
+                      onClick={() => onChangeAspectFilter('NONE')}
+                      className={`rounded px-2 py-1 transition cursor-pointer ${
+                        aspectFilter === 'NONE'
+                          ? 'border border-slate-600 bg-slate-800 text-slate-200 font-semibold'
+                          : 'border border-transparent text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      Hidden
+                    </button>
+                  </div>
+                </div>
+
+                {/* HUD Badge Density */}
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1 font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                    <Eye className="h-3 w-3 text-slate-400" /> HUD Badge Density
+                  </div>
+                  <div
+                    id="cycle-label-density-btn"
+                    className="grid grid-cols-3 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[11px]"
+                  >
+                    {(['FULL', 'COMPACT', 'OFF'] as LabelDensityMode[]).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setLabelDensity(mode)}
+                        className={`rounded px-2 py-1 font-mono-tabular text-[10.5px] transition cursor-pointer ${
+                          labelDensity === mode
+                            ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        {mode === 'FULL' ? 'Full' : mode === 'COMPACT' ? 'Compact' : 'Off'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Retrograde Shadow Zone Arcs + Pointer Gesture Mode */}
+                <div className="space-y-1.5 border-t border-slate-800/85 pt-2.5">
+                  <button
+                    id="filter-shadow-zones"
+                    type="button"
+                    onClick={onToggleShadowZones}
+                    className="flex w-full items-center justify-between gap-2 rounded border border-slate-800/90 bg-[#070B13] px-2.5 py-1.5 text-[11px] hover:border-slate-700 transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 text-slate-200">
+                      <Sparkles className="h-3.5 w-3.5 text-rose-400" />
+                      <span>Retrograde Shadow Arcs</span>
+                    </span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-bold ${
+                        showShadowZones
+                          ? 'border border-rose-500/45 bg-rose-500/20 text-rose-200'
+                          : 'border border-slate-700 bg-slate-800/80 text-slate-400'
+                      }`}
+                    >
+                      {showShadowZones ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  <button
+                    id="toggle-input-mode-btn"
+                    type="button"
+                    onClick={() =>
+                      setInputMode((m) => (m === 'TRACKPAD' ? 'MOUSE' : 'TRACKPAD'))
+                    }
+                    className="flex w-full items-center justify-between gap-2 rounded border border-slate-800/90 bg-[#070B13] px-2.5 py-1.5 text-[11px] hover:border-slate-700 transition cursor-pointer"
+                    title={
+                      inputMode === 'TRACKPAD'
+                        ? '2-finger glide = Pan/Track, Pinch = Zoom, Drag = Orbit'
+                        : 'Wheel = Zoom, Right/Shift+drag = Pan, Left-drag = Orbit'
+                    }
+                  >
+                    <span className="flex items-center gap-1.5 text-slate-200">
+                      {inputMode === 'TRACKPAD' ? (
+                        <Touchpad className="h-3.5 w-3.5 text-[#C8A45D]" />
+                      ) : (
+                        <MousePointer2 className="h-3.5 w-3.5 text-sky-400" />
+                      )}
+                      <span>Gesture Input</span>
+                    </span>
+                    <span className="rounded border border-[#C8A45D]/40 bg-[#C8A45D]/15 px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-semibold text-[#F3DC9F]">
+                      {inputMode === 'TRACKPAD' ? 'Trackpad' : 'Mouse'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* POPOVER B: 4-Layer Influence Hierarchy Dropdown Stack */}
+            {hierarchyExpanded && (
+              <div className="absolute top-full left-11 mt-1.5 z-30 w-[336px] sm:w-[356px] max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/45 bg-[#090D16]/96 p-2.5 backdrop-blur-xl shadow-2xl">
+                <div className="mb-2 flex items-center justify-between border-b border-slate-800/85 pb-1.5 font-mono-tabular text-[9.5px]">
+                  <span className="text-slate-400">
+                    Click row to solo · Check to multi-select
+                  </span>
+                  {!allScalesActive ? (
+                    <button
+                      type="button"
+                      onClick={resetAllScales}
+                      className="rounded border border-[#C8A45D]/60 bg-[#C8A45D]/20 px-1.5 py-0.5 font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] cursor-pointer"
+                    >
+                      All Layers
+                    </button>
+                  ) : (
+                    <span className="text-slate-500">All 4 Active</span>
+                  )}
+                </div>
+
+                <div className="space-y-1 font-mono-tabular text-[10.5px]">
+                  {(
+                    [
+                      {
+                        scale: 'GRAND' as InfluenceScale,
+                        roman: 'I. GRAND',
+                        horizon: '1–5Y+',
+                        horizonColor: 'text-cyan-200/70',
+                        titleColor: 'font-bold text-cyan-300',
+                        readoutColor: 'font-semibold text-[#F3DC9F]',
+                        activeRowClass: !allScalesActive
+                          ? 'border border-cyan-400/75 bg-cyan-950/35 shadow-[0_0_14px_rgba(34,211,238,0.16)]'
+                          : 'border border-transparent border-l-2 border-l-cyan-400 bg-[#0E1625]/90 hover:bg-[#142036]',
+                        checkActiveClass:
+                          'border-cyan-400 bg-cyan-400/25 text-cyan-200',
+                        readout: hierarchySummary.topGrand
+                          ? `${snapshot.bodies[hierarchySummary.topGrand.bodyA].glyph} ${hierarchySummary.topGrand.symbol} ${snapshot.bodies[hierarchySummary.topGrand.bodyB].glyph} (${hierarchySummary.topGrand.orb.toFixed(2)}°)`
+                          : '♅ · ♆ · ♇ Secular Base',
+                      },
+                      {
+                        scale: 'CYCLICAL' as InfluenceScale,
+                        roman: 'II. CYCLICAL',
+                        horizon: '3–12M',
+                        horizonColor: 'text-amber-300/80',
+                        titleColor: 'font-bold text-[#F3DC9F]',
+                        readoutColor: 'font-semibold text-rose-200',
+                        activeRowClass: !allScalesActive
+                          ? 'border border-[#E3C582]/80 bg-[#1B1722]/95 shadow-[0_0_14px_rgba(227,197,130,0.18)]'
+                          : 'border border-transparent border-l-2 border-l-[#E3C582] bg-[#14131D]/90 hover:bg-[#1D1B2A]',
+                        checkActiveClass:
+                          'border-[#E3C582] bg-[#C8A45D]/30 text-[#F3DC9F]',
+                        readout: snapshot.lunar.eclipse
+                          ? `⚡ ${snapshot.lunar.eclipse.type === 'SOLAR_ECLIPSE' ? 'Solar' : 'Lunar'} Eclipse · ☋ ${hierarchySummary.southNode.signShort}`
+                          : hierarchySummary.topCyclical
+                            ? `${snapshot.bodies[hierarchySummary.topCyclical.bodyA].glyph} ${hierarchySummary.topCyclical.symbol} ${snapshot.bodies[hierarchySummary.topCyclical.bodyB].glyph} (${hierarchySummary.topCyclical.orb.toFixed(2)}°) · ☋ ${hierarchySummary.southNode.signShort}`
+                            : `☋ ${hierarchySummary.southNode.formattedCompact}`,
+                      },
+                      {
+                        scale: 'SWING' as InfluenceScale,
+                        roman: 'III. SWING',
+                        horizon: '2–8W',
+                        horizonColor: 'text-slate-400',
+                        titleColor: 'font-semibold text-amber-200/95',
+                        readoutColor: 'text-slate-200',
+                        activeRowClass: !allScalesActive
+                          ? 'border border-amber-400/75 bg-amber-950/30 shadow-[0_0_12px_rgba(245,158,11,0.15)]'
+                          : 'border border-transparent border-l-2 border-l-amber-500/75 bg-[#0C111B]/85 hover:bg-[#131B2B]',
+                        checkActiveClass:
+                          'border-amber-400 bg-amber-500/25 text-amber-200',
+                        readout: hierarchySummary.topSwing
+                          ? `${snapshot.bodies[hierarchySummary.topSwing.bodyA].glyph} ${hierarchySummary.topSwing.symbol} ${snapshot.bodies[hierarchySummary.topSwing.bodyB].glyph} (${hierarchySummary.topSwing.orb.toFixed(2)}°)`
+                          : `♂ ${snapshot.bodies.Mars.formattedCompact} · ♀ ${snapshot.bodies.Venus.signShort}`,
+                      },
+                      {
+                        scale: 'DAILY' as InfluenceScale,
+                        roman: 'IV. DAILY',
+                        horizon: '1–3D',
+                        horizonColor: 'text-slate-500',
+                        titleColor: 'font-medium text-slate-300',
+                        readoutColor: 'text-[10px] text-slate-400',
+                        activeRowClass: !allScalesActive
+                          ? 'border border-slate-400/70 bg-slate-800/55'
+                          : 'border border-transparent border-l-2 border-l-slate-600/70 bg-[#080B12]/75 hover:bg-[#0E131F]',
+                        checkActiveClass:
+                          'border-slate-400 bg-slate-600/35 text-slate-200',
+                        readout:
+                          snapshot.lunar.isVoidOfCourse && !snapshot.lunar.eclipse
+                            ? `☽ VOC (${snapshot.lunar.vocHoursRemaining?.toFixed(1)}h → ${snapshot.lunar.nextSignGlyph}${snapshot.lunar.nextSignShort})`
+                            : `☽ ${snapshot.bodies.Moon.formattedCompact} · ${snapshot.lunar.phaseName}`,
+                      },
+                    ]
+                  ).map((tier) => {
+                    const isOn = activeScales[tier.scale];
+                    return (
+                      <div
+                        key={tier.scale}
+                        className={`flex items-center gap-2 rounded px-2 py-1 transition ${
+                          isOn
+                            ? tier.activeRowClass
+                            : 'border border-slate-800/50 bg-[#070A10]/55 opacity-45 hover:opacity-75'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleScaleLayer(tier.scale)}
+                          aria-label={`Toggle ${tier.roman} layer`}
+                          aria-pressed={isOn}
+                          title={
+                            isOn
+                              ? `Hide ${tier.roman} layer in 3D Astrolabe`
+                              : `Add ${tier.roman} layer to 3D Astrolabe`
+                          }
+                          className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border transition cursor-pointer ${
+                            isOn
+                              ? tier.checkActiveClass
+                              : 'border-slate-700 bg-[#05070B] text-transparent hover:border-slate-500'
+                          }`}
+                        >
+                          <Check className="h-2.5 w-2.5 stroke-[3]" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) =>
+                            selectScaleRow(
+                              tier.scale,
+                              e.metaKey || e.ctrlKey || e.shiftKey,
+                            )
+                          }
+                          title="Click to isolate this horizon (click again to show all · ⌘/Shift+Click to multi-select)"
+                          className="flex flex-1 min-w-0 items-center justify-between gap-2 text-left cursor-pointer"
+                        >
+                          <span className={`shrink-0 ${tier.titleColor}`}>
+                            {tier.roman}{' '}
+                            <span className={`text-[9px] font-normal ${tier.horizonColor}`}>
+                              {tier.horizon}
+                            </span>
+                          </span>
+                          <span className={`truncate ${tier.readoutColor}`}>
+                            {tier.readout}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {viewMode === 'HELIOCENTRIC' && (
+            <div className="pointer-events-auto flex items-center gap-2 rounded border border-sky-500/40 bg-[#08111E]/92 px-2.5 py-1 text-[10.5px] text-sky-200 backdrop-blur-md shadow-xl">
+              <SunMedium className="h-3 w-3 shrink-0 text-amber-400" />
+              <span>
+                Helio + <span className="text-sky-300">⊕ Earth</span> Sightlines
+              </span>
+              <button
+                type="button"
+                onClick={() => onChangeViewMode('GEOCENTRIC')}
+                className="ml-1 rounded bg-sky-500/20 px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-sky-100 hover:bg-sky-500/35 cursor-pointer"
+              >
+                Geo
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* TOP-RIGHT CORNER: Slim 2-Row Expandable Temporal Transport + Stacked Planet Inspector */}
+        <div className="flex flex-col items-end gap-2 max-w-[calc(100vw-24px)] ml-auto">
+          <div className="pointer-events-auto w-[332px] sm:w-[396px] max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/35 bg-[#090D16]/94 px-2.5 py-2 backdrop-blur-md shadow-2xl">
+            {/* Row 1: Compact Transport Action Row */}
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center gap-1">
+                <button
+                  id="timeline-play-toggle"
+                  type="button"
+                  onClick={onTogglePlay}
+                  title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
+                  className={`flex h-6 items-center gap-1 rounded px-2 font-mono-tabular text-[10px] font-semibold tracking-wide transition cursor-pointer ${
+                    isPlaying
+                      ? 'border border-[#F3DC9F]/85 bg-amber-500/25 text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.3)]'
+                      : 'border border-[#C8A45D]/50 bg-[#141B29] text-[#E6ECF5] hover:border-[#F3DC9F]'
+                  }`}
+                >
+                  {isPlaying ? (
+                    <Pause className="h-3 w-3" />
+                  ) : (
+                    <Play className="h-3 w-3" />
+                  )}
+                  <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
+                </button>
+
+                <button
+                  id="timeline-direction-toggle"
+                  type="button"
+                  onClick={onToggleReverse}
+                  title="Toggle Forward / Reverse Time-Lapse"
+                  className={`flex h-6 items-center gap-0.5 rounded border px-1.5 font-mono-tabular text-[9.5px] font-medium transition cursor-pointer ${
+                    playbackReverse
+                      ? 'border-rose-500/60 bg-rose-500/20 text-rose-200'
+                      : 'border-slate-700/80 bg-[#0E1420] text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  {playbackReverse ? (
+                    <>
+                      <Rewind className="h-2.5 w-2.5" /> REV
+                    </>
+                  ) : (
+                    <>
+                      <FastForward className="h-2.5 w-2.5" /> FWD
+                    </>
+                  )}
+                </button>
+
+                <div
+                  className="flex h-6 items-center rounded border border-slate-800 bg-[#06090F] p-0.5 font-mono-tabular text-[9.5px]"
+                  role="group"
+                  aria-label="Playback speed selector"
+                >
+                  {([1, 7, 30] as PlaybackSpeedDaysPerSec[]).map((spd) => (
+                    <button
+                      key={spd}
+                      id={`speed-${spd}d`}
+                      type="button"
+                      onClick={() => onChangeSpeed(spd)}
+                      title={`${playbackReverse ? '-' : '+'}${spd} days/sec`}
+                      className={`rounded px-1.5 py-0.5 transition cursor-pointer ${
+                        playbackSpeed === spd
+                          ? 'bg-[#C8A45D]/25 text-[#F3DC9F] font-semibold'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {spd}d
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => stepByMs(-MS_PER_DAY)}
+                  title="Step Back 1 Day"
+                  className="hidden sm:flex h-6 items-center rounded border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[9.5px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
+                >
+                  -1D
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepByMs(MS_PER_DAY)}
+                  title="Step Forward 1 Day"
+                  className="hidden sm:flex h-6 items-center rounded border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[9.5px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
+                >
+                  +1D
+                </button>
+
+                <button
+                  id="timeline-reset-now"
+                  type="button"
+                  onClick={() => onJumpToDate(new Date(referenceNow.getTime()))}
+                  title="Reset to Live Current UTC Epoch"
+                  className={`flex h-6 items-center gap-1 rounded border px-1.5 font-mono-tabular text-[9.5px] font-semibold transition cursor-pointer ${
+                    Math.abs(deltaDaysFromNow) < 0.05
+                      ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-200'
+                      : 'border-[#C8A45D]/45 bg-[#121826] text-[#E3C582] hover:border-[#F3DC9F]'
+                  }`}
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                  <span>NOW</span>
+                </button>
+
+                <button
+                  id="toggle-temporal-expand-btn"
+                  type="button"
+                  onClick={() => setTemporalExpanded((v) => !v)}
+                  aria-expanded={temporalExpanded}
+                  title={
+                    temporalExpanded
+                      ? 'Collapse to slim 2-row temporal bar'
+                      : 'Expand precision UTC date picker & tactical step grid'
+                  }
+                  className="flex h-6 w-6 items-center justify-center rounded border border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
+                >
+                  {temporalExpanded ? (
                     <ChevronUp className="h-3.5 w-3.5" />
                   ) : (
                     <ChevronDown className="h-3.5 w-3.5" />
@@ -2387,387 +3077,295 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
               </div>
             </div>
 
-            {hierarchyExpanded && (
-              <div className="mt-2 space-y-1 border-t border-slate-800/85 pt-2 font-mono-tabular text-[10.5px]">
-                {(
-                  [
-                    {
-                      scale: 'GRAND' as InfluenceScale,
-                      roman: 'I. GRAND',
-                      horizon: '1–5Y+',
-                      horizonColor: 'text-cyan-200/70',
-                      titleColor: 'font-bold text-cyan-300',
-                      readoutColor: 'font-semibold text-[#F3DC9F]',
-                      activeRowClass: !allScalesActive
-                        ? 'border border-cyan-400/75 bg-cyan-950/35 shadow-[0_0_14px_rgba(34,211,238,0.16)]'
-                        : 'border border-transparent border-l-2 border-l-cyan-400 bg-[#0E1625]/90 hover:bg-[#142036]',
-                      checkActiveClass:
-                        'border-cyan-400 bg-cyan-400/25 text-cyan-200',
-                      readout: hierarchySummary.topGrand
-                        ? `${snapshot.bodies[hierarchySummary.topGrand.bodyA].glyph} ${hierarchySummary.topGrand.symbol} ${snapshot.bodies[hierarchySummary.topGrand.bodyB].glyph} (${hierarchySummary.topGrand.orb.toFixed(2)}°)`
-                        : '♅ · ♆ · ♇ Secular Base',
-                    },
-                    {
-                      scale: 'CYCLICAL' as InfluenceScale,
-                      roman: 'II. CYCLICAL',
-                      horizon: '3–12M',
-                      horizonColor: 'text-amber-300/80',
-                      titleColor: 'font-bold text-[#F3DC9F]',
-                      readoutColor: 'font-semibold text-rose-200',
-                      activeRowClass: !allScalesActive
-                        ? 'border border-[#E3C582]/80 bg-[#1B1722]/95 shadow-[0_0_14px_rgba(227,197,130,0.18)]'
-                        : 'border border-transparent border-l-2 border-l-[#E3C582] bg-[#14131D]/90 hover:bg-[#1D1B2A]',
-                      checkActiveClass:
-                        'border-[#E3C582] bg-[#C8A45D]/30 text-[#F3DC9F]',
-                      readout: snapshot.lunar.eclipse
-                        ? `⚡ ${snapshot.lunar.eclipse.type === 'SOLAR_ECLIPSE' ? 'Solar' : 'Lunar'} Eclipse · ☋ ${hierarchySummary.southNode.signShort}`
-                        : hierarchySummary.topCyclical
-                          ? `${snapshot.bodies[hierarchySummary.topCyclical.bodyA].glyph} ${hierarchySummary.topCyclical.symbol} ${snapshot.bodies[hierarchySummary.topCyclical.bodyB].glyph} (${hierarchySummary.topCyclical.orb.toFixed(2)}°) · ☋ ${hierarchySummary.southNode.signShort}`
-                          : `☋ ${hierarchySummary.southNode.formattedCompact}`,
-                    },
-                    {
-                      scale: 'SWING' as InfluenceScale,
-                      roman: 'III. SWING',
-                      horizon: '2–8W',
-                      horizonColor: 'text-slate-400',
-                      titleColor: 'font-semibold text-amber-200/95',
-                      readoutColor: 'text-slate-200',
-                      activeRowClass: !allScalesActive
-                        ? 'border border-amber-400/75 bg-amber-950/30 shadow-[0_0_12px_rgba(245,158,11,0.15)]'
-                        : 'border border-transparent border-l-2 border-l-amber-500/75 bg-[#0C111B]/85 hover:bg-[#131B2B]',
-                      checkActiveClass:
-                        'border-amber-400 bg-amber-500/25 text-amber-200',
-                      readout: hierarchySummary.topSwing
-                        ? `${snapshot.bodies[hierarchySummary.topSwing.bodyA].glyph} ${hierarchySummary.topSwing.symbol} ${snapshot.bodies[hierarchySummary.topSwing.bodyB].glyph} (${hierarchySummary.topSwing.orb.toFixed(2)}°)`
-                        : `♂ ${snapshot.bodies.Mars.formattedCompact} · ♀ ${snapshot.bodies.Venus.signShort}`,
-                    },
-                    {
-                      scale: 'DAILY' as InfluenceScale,
-                      roman: 'IV. DAILY',
-                      horizon: '1–3D',
-                      horizonColor: 'text-slate-500',
-                      titleColor: 'font-medium text-slate-300',
-                      readoutColor: 'text-[10px] text-slate-400',
-                      activeRowClass: !allScalesActive
-                        ? 'border border-slate-400/70 bg-slate-800/55'
-                        : 'border border-transparent border-l-2 border-l-slate-600/70 bg-[#080B12]/75 hover:bg-[#0E131F]',
-                      checkActiveClass:
-                        'border-slate-400 bg-slate-600/35 text-slate-200',
-                      readout:
-                        snapshot.lunar.isVoidOfCourse && !snapshot.lunar.eclipse
-                          ? `☽ VOC (${snapshot.lunar.vocHoursRemaining?.toFixed(1)}h → ${snapshot.lunar.nextSignGlyph}${snapshot.lunar.nextSignShort})`
-                          : `☽ ${snapshot.bodies.Moon.formattedCompact} · ${snapshot.lunar.phaseName}`,
-                    },
-                  ]
-                ).map((tier) => {
-                  const isOn = activeScales[tier.scale];
-                  return (
-                    <div
-                      key={tier.scale}
-                      className={`flex items-center gap-2 rounded px-2 py-1 transition ${
-                        isOn
-                          ? tier.activeRowClass
-                          : 'border border-slate-800/50 bg-[#070A10]/55 opacity-45 hover:opacity-75'
-                      }`}
-                    >
-                      {/* Multi-Select Layer Toggle Checkbox */}
-                      <button
-                        type="button"
-                        onClick={() => toggleScaleLayer(tier.scale)}
-                        aria-label={`Toggle ${tier.roman} layer`}
-                        aria-pressed={isOn}
-                        title={
-                          isOn
-                            ? `Hide ${tier.roman} layer in 3D Astrolabe`
-                            : `Add ${tier.roman} layer to 3D Astrolabe`
-                        }
-                        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-[3px] border transition cursor-pointer ${
-                          isOn
-                            ? tier.checkActiveClass
-                            : 'border-slate-700 bg-[#05070B] text-transparent hover:border-slate-500'
-                        }`}
-                      >
-                        <Check className="h-2.5 w-2.5 stroke-[3]" />
-                      </button>
-
-                      {/* Main Row Click: Isolate / Solo Tier (or Shift/Cmd+Click to Multi-Select) */}
-                      <button
-                        type="button"
-                        onClick={(e) =>
-                          selectScaleRow(
-                            tier.scale,
-                            e.metaKey || e.ctrlKey || e.shiftKey,
-                          )
-                        }
-                        title="Click to isolate this horizon (click again to show all · ⌘/Shift+Click to multi-select)"
-                        className="flex flex-1 min-w-0 items-center justify-between gap-2 text-left cursor-pointer"
-                      >
-                        <span className={`shrink-0 ${tier.titleColor}`}>
-                          {tier.roman}{' '}
-                          <span className={`text-[9px] font-normal ${tier.horizonColor}`}>
-                            {tier.horizon}
-                          </span>
-                        </span>
-                        <span className={`truncate ${tier.readoutColor}`}>
-                          {tier.readout}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {viewMode === 'HELIOCENTRIC' && (
-            <div className="pointer-events-none rounded border border-sky-500/40 bg-[#08111E]/92 px-3 py-2 text-xs text-sky-100 backdrop-blur-md shadow-xl">
-              <div className="font-semibold text-sky-300">
-                Heliocentric + Earth Sightline Mode Active
-              </div>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-300">
-                Dashed sightlines project from <span className="text-sky-300">⊕ Earth</span>{' '}
-                through each planet onto the outer 360° Tropical Zodiac Bezel.
-              </p>
-            </div>
-          )}
-        </div>
-
-        {/* Top-Right Camera, Recenter & MacBook Trackpad Gesture Controls */}
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-md border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1.5 backdrop-blur-md shadow-xl">
-          <button
-            id="toggle-input-mode-btn"
-            type="button"
-            onClick={() =>
-              setInputMode((m) => (m === 'TRACKPAD' ? 'MOUSE' : 'TRACKPAD'))
-            }
-            className={`flex items-center gap-1 rounded px-2 py-1 text-[10.5px] font-medium transition cursor-pointer ${
-              inputMode === 'TRACKPAD'
-                ? 'bg-[#C8A45D]/20 text-[#F3DC9F] border border-[#C8A45D]/50'
-                : 'bg-slate-800/70 text-slate-300 border border-slate-700'
-            }`}
-            title={
-              inputMode === 'TRACKPAD'
-                ? 'MacBook Trackpad Mode: 2-finger glide = Pan/Track, Pinch (or Cmd+scroll) = Zoom, Drag = Orbit'
-                : 'Mouse Mode: Wheel = Zoom, Right-drag / Shift+drag = Pan, Left-drag = Orbit'
-            }
-          >
-            {inputMode === 'TRACKPAD' ? (
-              <>
-                <Touchpad className="h-3.5 w-3.5 text-[#C8A45D]" /> Trackpad
-              </>
-            ) : (
-              <>
-                <MousePointer2 className="h-3.5 w-3.5 text-sky-400" /> Mouse
-              </>
-            )}
-          </button>
-
-          <div className="h-3.5 w-[1px] bg-slate-800" />
-
-          <button
-            id="camera-perspective-btn"
-            type="button"
-            onClick={() => {
-              setActiveCameraView('PERSPECTIVE');
-              setCameraPreset((p) => ({ mode: 'PERSPECTIVE', seq: p.seq + 1 }));
-            }}
-            className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] transition cursor-pointer ${
-              activeCameraView === 'PERSPECTIVE'
-                ? 'border border-[#C8A45D]/50 bg-[#141C2B] text-[#F3DC9F] font-medium'
-                : 'border border-transparent text-slate-300 hover:bg-slate-800/80 hover:text-[#F3DC9F]'
-            }`}
-            title="45° 3D Astrolabe Perspective"
-          >
-            <Compass className="h-3.5 w-3.5 text-[#C8A45D]" /> 3D Tilt
-          </button>
-          <button
-            id="camera-topdown-btn"
-            type="button"
-            onClick={() => {
-              setActiveCameraView('TOPDOWN');
-              setCameraPreset((p) => ({ mode: 'TOPDOWN', seq: p.seq + 1 }));
-            }}
-            className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] transition cursor-pointer ${
-              activeCameraView === 'TOPDOWN'
-                ? 'border border-[#C8A45D]/50 bg-[#141C2B] text-[#F3DC9F] font-medium'
-                : 'border border-transparent text-slate-300 hover:bg-slate-800/80 hover:text-[#F3DC9F]'
-            }`}
-            title="Top-Down 2D Precision Ecliptic View"
-          >
-            <Focus className="h-3.5 w-3.5 text-[#C8A45D]" /> Top-Down
-          </button>
-          <button
-            id="camera-reset-btn"
-            type="button"
-            onClick={() =>
-              setCameraPreset((p) => ({ mode: 'RECENTER', seq: p.seq + 1 }))
-            }
-            className="flex items-center gap-1 rounded border border-transparent px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800/80 hover:text-[#F3DC9F] cursor-pointer"
-            title="Recenter Pan Target to Origin (or double-click background)"
-          >
-            <RotateCcw className="h-3 w-3 text-[#C8A45D]" /> Center
-          </button>
-          <div className="h-3.5 w-[1px] bg-slate-800" />
-          <button
-            id="cycle-label-density-btn"
-            type="button"
-            onClick={() =>
-              setLabelDensity((d) =>
-                d === 'FULL' ? 'COMPACT' : d === 'COMPACT' ? 'OFF' : 'FULL',
-              )
-            }
-            className="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800/80 cursor-pointer"
-            title="Cycle 3D HUD Badge Density"
-          >
-            <Eye className="h-3.5 w-3.5 text-slate-400" /> HUD: {labelDensity}
-          </button>
-        </div>
-      </div>
-
-      {/* Selected Planet Telemetry & Shadow Inspector Card (z-30) */}
-      {focusedDetail && (
-        <aside className="pointer-events-auto absolute top-14 right-3 z-30 w-80 rounded-md border border-[#C8A45D]/55 bg-[#0B0F17]/96 p-3.5 backdrop-blur-md shadow-2xl">
-          <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2">
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xl" style={{ color: focusedDetail.body.color }}>
-                  {focusedDetail.body.glyph}
-                </span>
-                <h2 className="text-sm font-bold tracking-wide text-[#F3DC9F]">
-                  {focusedDetail.body.name.toUpperCase()}
-                </h2>
-                <span className="rounded border border-[#C8A45D]/40 bg-[#C8A45D]/15 px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-semibold text-[#F3DC9F]">
-                  {focusedDetail.body.horizonShort}
-                </span>
-                {focusedDetail.body.stationState !== 'NONE' && (
-                  <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-rose-300 border border-rose-500/50">
-                    {focusedDetail.body.stationState}
-                  </span>
-                )}
-                {focusedDetail.body.isRetrograde && (
-                  <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-red-300 border border-red-500/40">
-                    RETROGRADE
-                  </span>
-                )}
-                {focusedDetail.body.id === 'Moon' && snapshot.lunar.isVoidOfCourse && (
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-semibold text-slate-300 border border-slate-600">
-                    VOC ({snapshot.lunar.vocHoursRemaining?.toFixed(1)}h)
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 text-[11px] text-slate-400">
-                {focusedDetail.body.tierLabel}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onSelectBody(null)}
-              className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
-              aria-label="Clear planet focus"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="mt-2.5 grid grid-cols-2 gap-2 font-mono-tabular text-[11px]">
-            <div className="rounded bg-[#101624] p-2 border border-slate-800/80">
-              <div className="text-[9.5px] uppercase text-slate-500">Ecliptic Pos</div>
-              <div className="mt-0.5 font-semibold text-[#E6ECF5]">
-                {focusedDetail.body.formattedDMS}
-              </div>
-              <div className="text-[10px] text-slate-400">
-                λ {focusedDetail.body.elon.toFixed(3)}° · β{' '}
-                {focusedDetail.body.elat >= 0 ? '+' : ''}
-                {focusedDetail.body.elat.toFixed(2)}°
-              </div>
-            </div>
-            <div className="rounded bg-[#101624] p-2 border border-slate-800/80">
-              <div className="text-[9.5px] uppercase text-slate-500">Angular Velocity</div>
-              <div
-                className={`mt-0.5 font-semibold ${
-                  focusedDetail.body.isRetrograde ? 'text-red-400' : 'text-emerald-400'
+            {/* Row 2: Slim Continuous ±5Y Scrubber with Bookmark Diamond Pins */}
+            <div className="mt-1.5 flex items-center gap-2">
+              <span
+                title={
+                  Math.abs(deltaDaysFromNow) < 0.05
+                    ? 'Live Real-Time Epoch'
+                    : `${deltaDaysFromNow > 0 ? '+' : ''}${deltaDaysFromNow.toFixed(1)} days vs Now`
+                }
+                className={`w-11 shrink-0 text-left font-mono-tabular text-[9.5px] font-semibold ${
+                  Math.abs(deltaDaysFromNow) < 0.05
+                    ? 'text-emerald-300'
+                    : 'text-[#F3DC9F]'
                 }`}
               >
-                {focusedDetail.body.degPerDay >= 0 ? '+' : ''}
-                {focusedDetail.body.degPerDay.toFixed(4)}°/day
+                {formatCompactOffset(deltaDaysFromNow)}
+              </span>
+
+              <div className={`relative flex-1 ${temporalExpanded ? 'pt-1 pb-4' : 'py-1'}`}>
+                <input
+                  id="five-year-scrubber-slider"
+                  type="range"
+                  min={minMs}
+                  max={maxMs}
+                  step={MS_PER_HOUR}
+                  value={clampedMs}
+                  onChange={(e) => onJumpToDate(new Date(Number(e.target.value)))}
+                  aria-label="Continuous 10-year ephemeris timeline slider"
+                  className="astrolabe-scrubber relative z-10 block w-full"
+                />
+
+                {/* Bookmark diamond pins along scrubber */}
+                <div className="pointer-events-none absolute inset-x-0 top-1.5 h-2.5">
+                  {bookmarks.map((bm) => {
+                    const pct = ((bm.date.getTime() - minMs) / (maxMs - minMs)) * 100;
+                    return (
+                      <div
+                        key={`pin-${bm.id}`}
+                        style={{ left: `${pct}%` }}
+                        className="absolute -translate-x-1/2 top-0.5 h-1.5 w-1.5 rotate-45 bg-[#E3C582]/75"
+                      />
+                    );
+                  })}
+                </div>
+
+                {temporalExpanded && (
+                  <div className="pointer-events-none relative mt-1 h-3.5 w-full">
+                    {monthMinorTicks.map((pct, idx) => (
+                      <span
+                        key={idx}
+                        style={{ left: `${pct}%` }}
+                        className="absolute top-0 h-1 w-[1px] bg-slate-700/70"
+                      />
+                    ))}
+                    {yearTicks.map((yt) => (
+                      <div
+                        key={yt.year}
+                        style={{ left: `${yt.pct}%` }}
+                        className="absolute top-0 -translate-x-1/2 flex flex-col items-center"
+                      >
+                        <span className="h-1.5 w-[1px] bg-[#C8A45D]/70" />
+                        <span className="mt-0.5 font-mono-tabular text-[8.5px] text-slate-400">
+                          &apos;{String(yt.year).slice(-2)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="text-[10px] text-slate-400">
-                Dist {focusedDetail.body.distanceAu.toFixed(3)} AU
-              </div>
+
+              <span className="shrink-0 font-mono-tabular text-[9px] text-slate-500">
+                ±5Y
+              </span>
             </div>
+
+            {/* Expanded Drawer: Precision UTC Picker + 8-Button Tactical Stepper */}
+            {temporalExpanded && (
+              <div className="mt-2 space-y-2 border-t border-slate-800/85 pt-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="utc-datetime-picker"
+                    className="flex flex-1 min-w-0 items-center justify-between gap-1.5 rounded border border-slate-700/80 bg-[#06090F] px-2 py-1 font-mono-tabular text-[11px] text-[#E6ECF5]"
+                  >
+                    <span className="flex items-center gap-1.5 text-slate-400 shrink-0">
+                      <CalendarClock className="h-3.5 w-3.5 text-[#C8A45D]" />
+                      <span className="text-[10px]">Epoch</span>
+                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <input
+                        id="utc-datetime-picker"
+                        type="datetime-local"
+                        value={toUtcDatetimeLocalValue(currentDate)}
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const parsed = new Date(`${e.target.value}:00Z`);
+                          if (!Number.isNaN(parsed.getTime())) {
+                            onJumpToDate(parsed);
+                          }
+                        }}
+                        className="bg-transparent text-[11px] font-semibold text-[#F3DC9F] focus:outline-none min-w-0"
+                      />
+                      <span className="rounded bg-slate-800/90 px-1 py-0.5 text-[9px] font-semibold text-slate-300">
+                        UTC
+                      </span>
+                    </div>
+                  </label>
+
+                  <div
+                    title={snapshot.lunar.phaseName}
+                    className="shrink-0 flex items-center gap-1 rounded border border-slate-800 bg-[#06090F] px-2 py-1 font-mono-tabular text-[10px] text-slate-300"
+                  >
+                    <Moon className="h-3 w-3 text-[#C8A45D]" />
+                    <span className="font-semibold text-[#F3DC9F]">
+                      {snapshot.lunar.illuminationPct.toFixed(0)}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-8 gap-1 font-mono-tabular text-[10px]">
+                  {[
+                    { id: 'step-m1m', label: '-1M', ms: -30 * MS_PER_DAY },
+                    { id: 'step-m1w', label: '-1W', ms: -7 * MS_PER_DAY },
+                    { id: 'step-m1d', label: '-1D', ms: -1 * MS_PER_DAY },
+                    { id: 'step-m1h', label: '-1H', ms: -1 * MS_PER_HOUR },
+                    { id: 'step-p1h', label: '+1H', ms: 1 * MS_PER_HOUR },
+                    { id: 'step-p1d', label: '+1D', ms: 1 * MS_PER_DAY },
+                    { id: 'step-p1w', label: '+1W', ms: 7 * MS_PER_DAY },
+                    { id: 'step-p1m', label: '+1M', ms: 30 * MS_PER_DAY },
+                  ].map((btn) => (
+                    <button
+                      key={btn.id}
+                      id={btn.id}
+                      type="button"
+                      onClick={() => stepByMs(btn.ms)}
+                      className="rounded border border-slate-800 bg-[#0D1320] py-1 text-center text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] transition cursor-pointer"
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          {focusedDetail.body.shadowZone && (
-            <div className="mt-2.5 rounded border border-rose-500/35 bg-rose-950/20 p-2.5 text-[11px]">
-              <div className="flex items-center justify-between font-semibold text-rose-300">
-                <span>
-                  Active Shadow Zone (
-                  {focusedDetail.body.shadowZone.phase.replace('_', '-')})
-                </span>
-                <span className="font-mono-tabular text-[10px]">
-                  {focusedDetail.body.shadowZone.arcSpanDeg.toFixed(1)}° Arc
-                </span>
-              </div>
-              <div className="mt-1 font-mono-tabular text-[10.5px] text-slate-300">
-                Span: {focusedDetail.body.shadowZone.formattedSD} →{' '}
-                {focusedDetail.body.shadowZone.formattedSRx}
-              </div>
-              <div className="mt-1.5 grid grid-cols-2 gap-1 font-mono-tabular text-[10px] text-slate-400">
+          {/* Selected Planet Telemetry & Shadow Inspector Card (Stacked cleanly below Temporal Controls) */}
+          {focusedDetail && (
+            <aside className="pointer-events-auto w-80 max-w-[calc(100vw-24px)] max-h-[calc(100vh-210px)] overflow-y-auto rounded-md border border-[#C8A45D]/55 bg-[#0B0F17]/96 p-3.5 backdrop-blur-md shadow-2xl">
+              <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xl" style={{ color: focusedDetail.body.color }}>
+                      {focusedDetail.body.glyph}
+                    </span>
+                    <h2 className="text-sm font-bold tracking-wide text-[#F3DC9F]">
+                      {focusedDetail.body.name.toUpperCase()}
+                    </h2>
+                    <span className="rounded border border-[#C8A45D]/40 bg-[#C8A45D]/15 px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-semibold text-[#F3DC9F]">
+                      {focusedDetail.body.horizonShort}
+                    </span>
+                    {focusedDetail.body.stationState !== 'NONE' && (
+                      <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-rose-300 border border-rose-500/50">
+                        {focusedDetail.body.stationState}
+                      </span>
+                    )}
+                    {focusedDetail.body.isRetrograde && (
+                      <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-mono-tabular text-[10px] font-bold text-red-300 border border-red-500/40">
+                        RETROGRADE
+                      </span>
+                    )}
+                    {focusedDetail.body.id === 'Moon' && snapshot.lunar.isVoidOfCourse && (
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-semibold text-slate-300 border border-slate-600">
+                        VOC ({snapshot.lunar.vocHoursRemaining?.toFixed(1)}h)
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    {focusedDetail.body.tierLabel}
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => onJumpToDate(focusedDetail.body.shadowZone!.srxDate)}
-                  className="rounded border border-slate-700/80 bg-[#0D1320] px-1.5 py-1 text-left hover:border-rose-400 cursor-pointer"
+                  onClick={() => onSelectBody(null)}
+                  className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                  aria-label="Clear planet focus"
                 >
-                  SRx: {focusedDetail.body.shadowZone.srxDate.toISOString().slice(0, 10)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onJumpToDate(focusedDetail.body.shadowZone!.sdDate)}
-                  className="rounded border border-slate-700/80 bg-[#0D1320] px-1.5 py-1 text-left hover:border-emerald-400 cursor-pointer"
-                >
-                  SD: {focusedDetail.body.shadowZone.sdDate.toISOString().slice(0, 10)}
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-            </div>
+
+              <div className="mt-2.5 grid grid-cols-2 gap-2 font-mono-tabular text-[11px]">
+                <div className="rounded bg-[#101624] p-2 border border-slate-800/80">
+                  <div className="text-[9.5px] uppercase text-slate-500">Ecliptic Pos</div>
+                  <div className="mt-0.5 font-semibold text-[#E6ECF5]">
+                    {focusedDetail.body.formattedDMS}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    λ {focusedDetail.body.elon.toFixed(3)}° · β{' '}
+                    {focusedDetail.body.elat >= 0 ? '+' : ''}
+                    {focusedDetail.body.elat.toFixed(2)}°
+                  </div>
+                </div>
+                <div className="rounded bg-[#101624] p-2 border border-slate-800/80">
+                  <div className="text-[9.5px] uppercase text-slate-500">Angular Velocity</div>
+                  <div
+                    className={`mt-0.5 font-semibold ${
+                      focusedDetail.body.isRetrograde ? 'text-red-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {focusedDetail.body.degPerDay >= 0 ? '+' : ''}
+                    {focusedDetail.body.degPerDay.toFixed(4)}°/day
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    Dist {focusedDetail.body.distanceAu.toFixed(3)} AU
+                  </div>
+                </div>
+              </div>
+
+              {focusedDetail.body.shadowZone && (
+                <div className="mt-2.5 rounded border border-rose-500/35 bg-rose-950/20 p-2.5 text-[11px]">
+                  <div className="flex items-center justify-between font-semibold text-rose-300">
+                    <span>
+                      Active Shadow Zone (
+                      {focusedDetail.body.shadowZone.phase.replace('_', '-')})
+                    </span>
+                    <span className="font-mono-tabular text-[10px]">
+                      {focusedDetail.body.shadowZone.arcSpanDeg.toFixed(1)}° Arc
+                    </span>
+                  </div>
+                  <div className="mt-1 font-mono-tabular text-[10.5px] text-slate-300">
+                    Span: {focusedDetail.body.shadowZone.formattedSD} →{' '}
+                    {focusedDetail.body.shadowZone.formattedSRx}
+                  </div>
+                  <div className="mt-1.5 grid grid-cols-2 gap-1 font-mono-tabular text-[10px] text-slate-400">
+                    <button
+                      type="button"
+                      onClick={() => onJumpToDate(focusedDetail.body.shadowZone!.srxDate)}
+                      className="rounded border border-slate-700/80 bg-[#0D1320] px-1.5 py-1 text-left hover:border-rose-400 cursor-pointer"
+                    >
+                      SRx: {focusedDetail.body.shadowZone.srxDate.toISOString().slice(0, 10)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onJumpToDate(focusedDetail.body.shadowZone!.sdDate)}
+                      className="rounded border border-slate-700/80 bg-[#0D1320] px-1.5 py-1 text-left hover:border-emerald-400 cursor-pointer"
+                    >
+                      SD: {focusedDetail.body.shadowZone.sdDate.toISOString().slice(0, 10)}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-2.5 space-y-1.5 text-[11px]">
+                {focusedDetail.nextStation && (
+                  <button
+                    type="button"
+                    onClick={() => onJumpToDate(focusedDetail.nextStation!.date)}
+                    className="flex w-full items-center justify-between rounded border border-slate-800 bg-[#101624] px-2.5 py-1.5 text-left hover:border-[#C8A45D]/70 cursor-pointer"
+                  >
+                    <span className="text-slate-400">
+                      Next Station ({focusedDetail.nextStation.type})
+                    </span>
+                    <span className="font-mono-tabular font-medium text-[#F3DC9F]">
+                      {focusedDetail.nextStation.date.toISOString().slice(0, 10)} ·{' '}
+                      {focusedDetail.nextStation.formattedPos}
+                    </span>
+                  </button>
+                )}
+                {focusedDetail.nextIngress && (
+                  <button
+                    type="button"
+                    onClick={() => onJumpToDate(focusedDetail.nextIngress!.date)}
+                    className="flex w-full items-center justify-between rounded border border-slate-800 bg-[#101624] px-2.5 py-1.5 text-left hover:border-[#C8A45D]/70 cursor-pointer"
+                  >
+                    <span className="text-slate-400">Next Ingress</span>
+                    <span className="font-mono-tabular font-medium text-[#E6ECF5]">
+                      {focusedDetail.nextIngress.date.toISOString().slice(0, 10)} →{' '}
+                      {focusedDetail.nextIngress.toSignGlyph}{' '}
+                      {focusedDetail.nextIngress.toSign}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="mt-2 text-[10px] text-slate-500">
+                Showing {focusedDetail.activeAspects.length} active aspect beam(s), ranked by horizon.
+              </div>
+            </aside>
           )}
-
-          <div className="mt-2.5 space-y-1.5 text-[11px]">
-            {focusedDetail.nextStation && (
-              <button
-                type="button"
-                onClick={() => onJumpToDate(focusedDetail.nextStation!.date)}
-                className="flex w-full items-center justify-between rounded border border-slate-800 bg-[#101624] px-2.5 py-1.5 text-left hover:border-[#C8A45D]/70 cursor-pointer"
-              >
-                <span className="text-slate-400">
-                  Next Station ({focusedDetail.nextStation.type})
-                </span>
-                <span className="font-mono-tabular font-medium text-[#F3DC9F]">
-                  {focusedDetail.nextStation.date.toISOString().slice(0, 10)} ·{' '}
-                  {focusedDetail.nextStation.formattedPos}
-                </span>
-              </button>
-            )}
-            {focusedDetail.nextIngress && (
-              <button
-                type="button"
-                onClick={() => onJumpToDate(focusedDetail.nextIngress!.date)}
-                className="flex w-full items-center justify-between rounded border border-slate-800 bg-[#101624] px-2.5 py-1.5 text-left hover:border-[#C8A45D]/70 cursor-pointer"
-              >
-                <span className="text-slate-400">Next Ingress</span>
-                <span className="font-mono-tabular font-medium text-[#E6ECF5]">
-                  {focusedDetail.nextIngress.date.toISOString().slice(0, 10)} →{' '}
-                  {focusedDetail.nextIngress.toSignGlyph}{' '}
-                  {focusedDetail.nextIngress.toSign}
-                </span>
-              </button>
-            )}
-          </div>
-
-          <div className="mt-2 text-[10px] text-slate-500">
-            Showing {focusedDetail.activeAspects.length} active aspect beam(s), ranked by horizon.
-          </div>
-        </aside>
-      )}
+        </div>
+      </div>
 
       {/* Zero-Portal Floating 3D HUD Badges Stratified by Timeframe Scale */}
       {labelDensity !== 'OFF' && (
