@@ -52,6 +52,12 @@ import {
   type InfluenceScale,
   type MacroBookmark,
 } from '../lib/ephemeris';
+import {
+  createDeepSpaceStarfieldAssets,
+  createProceduralSolarSystemSuite,
+  type ProceduralSolarSystemSuite,
+  type TexturedPlanetId,
+} from '../lib/proceduralCelestialAssets';
 import type { PlaybackSpeedDaysPerSec } from './TimelineController';
 
 export type AspectFilterMode = 'ALL' | 'HARD_ONLY' | 'NONE';
@@ -1199,10 +1205,10 @@ function AspectBeam3D({
             ? Math.min(1.0, 0.16 + chordDist * 0.024)
             : 0.06;
 
-    // Smoothly vault opposition chords cleanly over the enlarged r=1.32 Centerpiece Earth
+    // Smoothly vault opposition chords cleanly over the enlarged r=1.48 Centerpiece Earth
     const originDistXZ = Math.hypot(mid.x, mid.z);
     const centerClearance =
-      originDistXZ < 2.3 ? 3.55 * (1 - originDistXZ / 2.3) : 0;
+      originDistXZ < 2.65 ? 3.88 * (1 - originDistXZ / 2.65) : 0;
 
     mid.y += Math.max(archPeak, centerClearance);
     const qCurve = new THREE.QuadraticBezierCurve3(vA, mid, vB);
@@ -1422,13 +1428,54 @@ function AspectBeam3D({
   );
 }
 
+function DeepSpaceStarfield3D() {
+  const groupRef = useRef<THREE.Group>(null);
+  const starfield = useMemo(() => createDeepSpaceStarfieldAssets(), []);
+
+  useEffect(() => {
+    return () => {
+      starfield.dispose();
+    };
+  }, [starfield]);
+
+  useFrame(({ clock, gl }) => {
+    const t = clock.getElapsedTime();
+    starfield.starsMaterial.uniforms.uTime.value = t;
+    const pr = Math.min(gl.getPixelRatio(), 2);
+    starfield.starsMaterial.uniforms.uPixelRatio.value = pr;
+    starfield.nebulaMaterial.uniforms.uPixelRatio.value = pr;
+    if (groupRef.current) {
+      groupRef.current.rotation.y = t * 0.0018;
+    }
+  });
+
+  return (
+    <group ref={groupRef}>
+      <points
+        geometry={starfield.nebulaGeometry}
+        material={starfield.nebulaMaterial}
+        renderOrder={-12}
+        frustumCulled={false}
+      />
+      <points
+        geometry={starfield.starsGeometry}
+        material={starfield.starsMaterial}
+        renderOrder={-11}
+        frustumCulled={false}
+      />
+    </group>
+  );
+}
+
 const EARTH_AXIAL_TILT_RAD = (23.44 * Math.PI) / 180;
 
 function EarthCenterpiece3D({
   mode,
+  earthAssets,
   onClearFocus,
 }: {
   mode: 'GEOCENTRIC' | 'HELIOCENTRIC';
+  earthAssets: ProceduralEarthAssets;
   onClearFocus?: () => void;
 }) {
   const globeRef = useRef<THREE.Mesh>(null);
@@ -1436,13 +1483,7 @@ function EarthCenterpiece3D({
   const meridianGimbalRef = useRef<THREE.Mesh>(null);
   const [isHovered, setIsHovered] = useState(false);
 
-  const earthAssets = useMemo(() => createProceduralEarthAssets(), []);
-
-  useEffect(() => {
-    return () => {
-      earthAssets.dispose();
-    };
-  }, [earthAssets]);
+  const helioLunarTrackPts = useMemo(() => buildCirclePoints(1.04, 56, 0), []);
 
   useFrame(({ clock }) => {
     const t = clock.getElapsedTime();
@@ -1458,7 +1499,7 @@ function EarthCenterpiece3D({
   });
 
   const isGeo = mode === 'GEOCENTRIC';
-  const globeRadius = isGeo ? 1.32 : 0.48;
+  const globeRadius = isGeo ? 1.48 : 0.5;
   const hoverScale = isHovered && isGeo ? 1.04 : 1.0;
 
   return (
@@ -1493,11 +1534,25 @@ function EarthCenterpiece3D({
       {/* Dedicated crisp cool-daylight & ocean specular fill light for the centerpiece */}
       {isGeo && (
         <pointLight
-          position={[2.3, 3.4, 2.8]}
-          intensity={1.55}
-          distance={9.2}
+          position={[2.5, 3.6, 3.0]}
+          intensity={1.65}
+          distance={10.2}
           decay={2}
           color="#E0F7FF"
+        />
+      )}
+
+      {/* Heliocentric Lunar Satellite Mini-Orbit Ring around Earth */}
+      {!isGeo && (
+        <Line
+          points={helioLunarTrackPts}
+          color="#94A3B8"
+          lineWidth={1.1}
+          dashed
+          dashSize={0.14}
+          gapSize={0.11}
+          transparent
+          opacity={0.42}
         />
       )}
 
@@ -1506,7 +1561,7 @@ function EarthCenterpiece3D({
         <group position={[0, 0.008, 0]}>
           {/* Soft turquoise-azure radial aura anchoring Earth at the center */}
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[0.95, 2.38, 96]} />
+            <ringGeometry args={[1.05, 2.56, 96]} />
             <meshBasicMaterial
               color="#0EA5E9"
               transparent
@@ -1518,7 +1573,7 @@ function EarthCenterpiece3D({
           </mesh>
           {/* Inner brushed-gold vernier ring */}
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[1.9, 1.955, 96]} />
+            <ringGeometry args={[2.04, 2.1, 96]} />
             <meshBasicMaterial
               color="#E3C582"
               transparent
@@ -1528,7 +1583,7 @@ function EarthCenterpiece3D({
           </mesh>
           {/* Outer sculpted brass sanctuary boundary meeting the 12 zodiac spokes */}
           <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[2.38, 2.46, 96]} />
+            <ringGeometry args={[2.56, 2.65, 96]} />
             <meshBasicMaterial
               color="#C8A45D"
               transparent
@@ -1538,10 +1593,10 @@ function EarthCenterpiece3D({
           </mesh>
           {/* 4 Cardinal Equinox / Solstice Brass Pips (0° Ari, 0° Can, 0° Lib, 0° Cap) */}
           {[0, 90, 180, 270].map((deg) => {
-            const p = eclipticToWorld(deg, 2.42, 0);
+            const p = eclipticToWorld(deg, 2.605, 0);
             return (
               <mesh key={deg} position={[p[0], 0.03, p[2]]}>
-                <sphereGeometry args={[0.065, 12, 12]} />
+                <sphereGeometry args={[0.07, 12, 12]} />
                 <meshStandardMaterial
                   color="#F3DC9F"
                   emissive="#C8A45D"
@@ -1559,23 +1614,23 @@ function EarthCenterpiece3D({
       <group scale={hoverScale} rotation={[0, 0, -EARTH_AXIAL_TILT_RAD]}>
         {/* Textured Blue Marble Globe (Vibrant Sapphire/Turquoise Oceans, Emerald/Gold Continents, City Lights) */}
         <mesh ref={globeRef}>
-          <sphereGeometry args={[globeRadius, isGeo ? 64 : 36, isGeo ? 48 : 28]} />
+          <sphereGeometry args={[globeRadius, isGeo ? 64 : 40, isGeo ? 48 : 30]} />
           <meshStandardMaterial
             map={earthAssets.colorMap}
             bumpMap={earthAssets.bumpMap}
-            bumpScale={isGeo ? 0.055 : 0.025}
+            bumpScale={isGeo ? 0.058 : 0.028}
             roughnessMap={earthAssets.roughnessMap}
             roughness={0.88}
             metalness={0.08}
             emissiveMap={earthAssets.emissiveMap}
             emissive="#FFFFFF"
-            emissiveIntensity={isHovered ? 0.92 : 0.74}
+            emissiveIntensity={isHovered ? 0.94 : 0.76}
           />
         </mesh>
 
         {/* Translucent Drifting Trade-Wind & Cyclone Cloud Shell */}
         <mesh ref={cloudsRef}>
-          <sphereGeometry args={[globeRadius * 1.024, isGeo ? 48 : 28, isGeo ? 36 : 20]} />
+          <sphereGeometry args={[globeRadius * 1.024, isGeo ? 48 : 32, isGeo ? 36 : 24]} />
           <meshStandardMaterial
             map={earthAssets.cloudMap}
             transparent
@@ -1602,7 +1657,7 @@ function EarthCenterpiece3D({
         {/* Sculpted Brushed-Gold Equatorial Ring */}
         <mesh rotation={[Math.PI / 2, 0, 0]}>
           <torusGeometry
-            args={[globeRadius * 1.27, isGeo ? 0.032 : 0.016, 16, 84]}
+            args={[globeRadius * 1.26, isGeo ? 0.034 : 0.017, 16, 84]}
           />
           <meshStandardMaterial
             color="#F3DC9F"
@@ -1617,7 +1672,7 @@ function EarthCenterpiece3D({
         {isGeo && (
           <>
             <mesh position={[0, globeRadius * 1.13, 0]}>
-              <cylinderGeometry args={[0.02, 0.045, 0.28, 12]} />
+              <cylinderGeometry args={[0.022, 0.048, 0.3, 12]} />
               <meshStandardMaterial
                 color="#F3DC9F"
                 emissive="#C8A45D"
@@ -1627,7 +1682,7 @@ function EarthCenterpiece3D({
               />
             </mesh>
             <mesh position={[0, -globeRadius * 1.13, 0]}>
-              <cylinderGeometry args={[0.045, 0.02, 0.28, 12]} />
+              <cylinderGeometry args={[0.048, 0.022, 0.3, 12]} />
               <meshStandardMaterial
                 color="#F3DC9F"
                 emissive="#C8A45D"
@@ -1643,7 +1698,7 @@ function EarthCenterpiece3D({
       {/* Slowly Precessing Outer Prime-Meridian Armillary Gimbal Ring (Geocentric Only) */}
       {isGeo && (
         <mesh ref={meridianGimbalRef} rotation={[0.18, 0.4, 0]}>
-          <torusGeometry args={[globeRadius * 1.34, 0.017, 14, 84]} />
+          <torusGeometry args={[globeRadius * 1.34, 0.018, 14, 84]} />
           <meshStandardMaterial
             color="#C8A45D"
             emissive="#8B6C35"
@@ -1659,8 +1714,24 @@ function EarthCenterpiece3D({
   );
 }
 
+const PLANET_PHASE_OFFSETS: Record<BodyId, number> = {
+  Sun: 0.0,
+  Moon: 0.7,
+  Mercury: 1.4,
+  Venus: 2.1,
+  Mars: 2.9,
+  Jupiter: 0.35,
+  Saturn: 1.85,
+  Uranus: 3.6,
+  Neptune: 4.3,
+  Pluto: 0.95,
+  NorthNode: 0,
+  SouthNode: 3.14,
+};
+
 function CelestialBodyMesh({
   body,
+  solarSuite,
   position,
   orbitRadius,
   orbitLon,
@@ -1678,6 +1749,7 @@ function CelestialBodyMesh({
   onHoverEnd,
 }: {
   body: BodyTelemetry;
+  solarSuite: ProceduralSolarSystemSuite;
   position: [number, number, number];
   orbitRadius: number;
   orbitLon: number;
@@ -1695,17 +1767,62 @@ function CelestialBodyMesh({
   onHoverEnd: (id: BodyId, e: ThreeEvent<PointerEvent>) => void;
 }) {
   const rxHaloRef = useRef<THREE.Mesh>(null);
+  const planetGlobeRef = useRef<THREE.Mesh>(null);
+  const sunGimbalRef = useRef<THREE.Mesh>(null);
+  const nodeInnerRingRef = useRef<THREE.Mesh>(null);
   const scale = body.influenceScale;
 
+  const isHelioCenterSun = viewMode === 'HELIOCENTRIC' && body.id === 'Sun';
+  const isHelioSatelliteMoon = viewMode === 'HELIOCENTRIC' && body.id === 'Moon';
+  const isHighlighted = isSelected || isHovered || isAspectEndpointHovered;
+  const isMutedVoc = isVocMoon && !hasActiveEclipse && !isHighlighted;
+
+  const planetAsset =
+    !body.isNode && body.id !== 'Sun'
+      ? solarSuite.planets[body.id as TexturedPlanetId]
+      : null;
+
   useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
     if (rxHaloRef.current && (body.isRetrograde || body.stationState !== 'NONE')) {
-      const pulse = 1 + Math.sin(clock.getElapsedTime() * 4.2) * 0.16;
+      const pulse = 1 + Math.sin(t * 4.2) * 0.14;
       rxHaloRef.current.scale.set(pulse, pulse, 1);
+    }
+    if (body.id === 'Sun') {
+      solarSuite.sun.photosphereMat.uniforms.uTime.value = t;
+      solarSuite.sun.photosphereMat.uniforms.uBrightness.value = isHighlighted
+        ? 1.18
+        : isDimmed
+          ? 0.45
+          : 1.02;
+      solarSuite.sun.photosphereMat.uniforms.uOpacity.value =
+        isDimmed && !isHighlighted ? 0.34 : 1.0;
+
+      solarSuite.sun.chromosphereMat.uniforms.uTime.value = t;
+      solarSuite.sun.chromosphereMat.uniforms.uOpacity.value =
+        isDimmed && !isHighlighted ? 0.2 : isHighlighted || hasActiveEclipse ? 1.0 : 0.85;
+
+      solarSuite.sun.coronaMat.uniforms.uTime.value = t;
+      solarSuite.sun.coronaMat.uniforms.uOpacity.value =
+        isDimmed && !isHighlighted ? 0.16 : isHighlighted || hasActiveEclipse ? 1.0 : 0.84;
+
+      if (planetGlobeRef.current) {
+        planetGlobeRef.current.rotation.y = t * solarSuite.sun.spinSpeed;
+      }
+      if (sunGimbalRef.current) {
+        sunGimbalRef.current.rotation.y = -t * 0.032;
+      }
+    } else if (planetAsset && planetGlobeRef.current) {
+      planetGlobeRef.current.rotation.y =
+        PLANET_PHASE_OFFSETS[body.id] + t * planetAsset.spinSpeed;
+    } else if (body.isNode && nodeInnerRingRef.current) {
+      nodeInnerRingRef.current.rotation.x = Math.PI * 0.35 + t * 0.45;
+      nodeInnerRingRef.current.rotation.z = t * 0.28;
     }
   });
 
   const arrowDirSign = body.isNode ? -1 : body.isRetrograde ? -1 : 1;
-  const arrowLon = orbitLon + arrowDirSign * (4.6 - orbitRadius * 0.09);
+  const arrowLon = orbitLon + arrowDirSign * (4.9 - orbitRadius * 0.09);
   const arrowPos = eclipticToWorld(arrowLon, orbitRadius, 0);
   const arrowRad = (arrowLon * Math.PI) / 180;
   const tx = arrowDirSign * Math.sin(arrowRad);
@@ -1727,19 +1844,38 @@ function CelestialBodyMesh({
     return body.ribbon.map((s) => eclipticToWorld(s.elon, body.trackRadius, s.elat));
   }, [viewMode, body.ribbon, body.trackRadius]);
 
-  const scaleVisualMultiplier =
-    scale === 'GRAND'
+  const scaleVisualMultiplier = isHelioSatelliteMoon
+    ? 0.72
+    : scale === 'GRAND'
       ? 1.18
       : scale === 'CYCLICAL'
         ? 1.1
         : scale === 'SWING'
           ? 1.0
           : isVocMoon && !hasActiveEclipse
-            ? 0.82
-            : 0.9;
+            ? 0.84
+            : 0.92;
 
-  const isHighlighted = isSelected || isHovered || isAspectEndpointHovered;
-  const hitSphereScale = Math.max(0.74, body.sphereRadius * scaleVisualMultiplier * 2.15);
+  const hoverSelectScale = isHelioCenterSun
+    ? isHovered
+      ? 1.04
+      : 1.0
+    : isSelected
+      ? 1.2
+      : isHovered
+        ? 1.15
+        : isAspectEndpointHovered
+          ? 1.08
+          : 1.0;
+
+  const baseBodyRadius = isHelioCenterSun
+    ? 1.56
+    : body.sphereRadius * scaleVisualMultiplier;
+  const activeSphereRadius = baseBodyRadius * hoverSelectScale;
+
+  const hitSphereScale = isHelioCenterSun
+    ? 2.35
+    : Math.max(0.84, baseBodyRadius * 2.05);
 
   return (
     <group>
@@ -1768,7 +1904,7 @@ function CelestialBodyMesh({
 
       {orbitRadius > 0.5 && !isDimmed && (scale !== 'DAILY' || isHighlighted) && (
         <mesh position={[arrowPos[0], 0.04, arrowPos[2]]} quaternion={arrowQuat}>
-          <coneGeometry args={[0.13, 0.38, 8]} />
+          <coneGeometry args={[0.145, 0.42, 10]} />
           <meshBasicMaterial
             color={body.isRetrograde ? '#EF4444' : '#C8A45D'}
             transparent
@@ -1809,136 +1945,354 @@ function CelestialBodyMesh({
           }}
         />
 
+        {/* Heliocentric Solar Sanctuary Plinth & Golden Aura when Sun is the Centerpiece */}
+        {isHelioCenterSun && (
+          <group position={[0, 0.008, 0]}>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[1.05, 2.56, 96]} />
+              <meshBasicMaterial
+                color="#F59E0B"
+                transparent
+                opacity={isHighlighted ? 0.28 : 0.19}
+                blending={THREE.AdditiveBlending}
+                side={THREE.DoubleSide}
+                depthWrite={false}
+              />
+            </mesh>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[2.04, 2.1, 96]} />
+              <meshBasicMaterial
+                color="#FDE68A"
+                transparent
+                opacity={0.68}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[2.56, 2.65, 96]} />
+              <meshBasicMaterial
+                color="#E3C582"
+                transparent
+                opacity={isHighlighted ? 0.96 : 0.78}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+            {[0, 90, 180, 270].map((deg) => {
+              const p = eclipticToWorld(deg, 2.605, 0);
+              return (
+                <mesh key={deg} position={[p[0], 0.03, p[2]]}>
+                  <sphereGeometry args={[0.072, 12, 12]} />
+                  <meshStandardMaterial
+                    color="#FEF08A"
+                    emissive="#F59E0B"
+                    emissiveIntensity={1.0}
+                    metalness={0.82}
+                    roughness={0.18}
+                  />
+                </mesh>
+              );
+            })}
+          </group>
+        )}
+
         {/* Architectural Ecliptic Plinth for GRAND & CYCLICAL Macro Bodies */}
-        {(scale === 'GRAND' || scale === 'CYCLICAL') && !isDimmed && (
+        {!isHelioCenterSun && (scale === 'GRAND' || scale === 'CYCLICAL') && !isDimmed && (
           <mesh position={[0, -position[1] + 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry
               args={[
-                body.sphereRadius * 1.45,
-                body.sphereRadius * (scale === 'GRAND' ? 2.05 : 1.8),
-                36,
+                baseBodyRadius * 1.32,
+                baseBodyRadius * (scale === 'GRAND' ? 1.82 : 1.62),
+                48,
               ]}
             />
             <meshBasicMaterial
               color={body.isNode ? body.color : scale === 'GRAND' ? '#E3C582' : body.accentColor}
               transparent
-              opacity={isHovered ? 0.78 : scale === 'GRAND' ? 0.52 : 0.42}
+              opacity={isHovered ? 0.78 : scale === 'GRAND' ? 0.5 : 0.4}
               side={THREE.DoubleSide}
             />
           </mesh>
         )}
 
+        {/* 1. LUNAR NODES (Dual Sculpted Armillary Gyro-Rings + Glowing Faceted Core) */}
         {body.isNode ? (
-          <group scale={isHovered ? 1.14 : isAspectEndpointHovered ? 1.07 : 1}>
+          <group scale={hoverSelectScale}>
             <mesh rotation={[0, ((orbitLon + 90) * Math.PI) / 180, 0]}>
-              <torusGeometry args={[0.5, 0.08, 16, 40]} />
+              <torusGeometry args={[0.62, 0.088, 18, 48]} />
               <meshStandardMaterial
                 color={body.color}
                 emissive={body.accentColor}
-                emissiveIntensity={isSelected || isHovered ? 1.65 : 0.95}
-                metalness={0.85}
+                emissiveIntensity={isHighlighted ? 1.65 : isDimmed ? 0.25 : 0.95}
+                metalness={0.86}
                 roughness={0.18}
+                transparent={isDimmed && !isHighlighted}
+                opacity={isDimmed && !isHighlighted ? 0.3 : 1}
+              />
+            </mesh>
+            <mesh ref={nodeInnerRingRef}>
+              <torusGeometry args={[0.45, 0.042, 14, 40]} />
+              <meshStandardMaterial
+                color="#F3DC9F"
+                emissive={body.accentColor}
+                emissiveIntensity={isHighlighted ? 1.15 : 0.55}
+                metalness={0.88}
+                roughness={0.2}
+                transparent={isDimmed && !isHighlighted}
+                opacity={isDimmed && !isHighlighted ? 0.25 : 0.92}
               />
             </mesh>
             <mesh>
-              <octahedronGeometry args={[0.24, 0]} />
-              <meshBasicMaterial color={body.color} />
+              <octahedronGeometry args={[0.27, 0]} />
+              <meshStandardMaterial
+                color="#FFFBEB"
+                emissive={body.color}
+                emissiveIntensity={isHighlighted ? 1.8 : 1.15}
+                roughness={0.15}
+                metalness={0.25}
+                transparent={isDimmed && !isHighlighted}
+                opacity={isDimmed && !isHighlighted ? 0.3 : 1}
+              />
             </mesh>
           </group>
+        ) : body.id === 'Sun' ? (
+          /* 2. LIVING BLAZING SOLAR STAR (Heliocentric Centerpiece r=1.56 OR Geocentric Orbiting Star r=0.64) */
+          <group>
+            {/* Radial Warm Sunlight Casting Outward onto Planets */}
+            <pointLight
+              position={[0, isHelioCenterSun ? 0.85 : 0.25, 0]}
+              intensity={isHelioCenterSun ? 2.45 : isDimmed ? 0.2 : 1.05}
+              distance={isHelioCenterSun ? 38 : 9.5}
+              decay={isHelioCenterSun ? 1.3 : 2}
+              color="#FFE8A3"
+            />
+
+            <group rotation={[0, 0, -solarSuite.sun.axialTiltRad]}>
+              {/* Animated 3D GLSL Solar Photosphere Granulation & Magnetic Sunspot Core */}
+              <mesh ref={planetGlobeRef} material={solarSuite.sun.photosphereMat}>
+                <sphereGeometry
+                  args={[
+                    activeSphereRadius,
+                    isHelioCenterSun ? 64 : 44,
+                    isHelioCenterSun ? 48 : 32,
+                  ]}
+                />
+              </mesh>
+
+              {/* Inner Animated Chromosphere Spicule & Prominence Rim */}
+              <mesh material={solarSuite.sun.chromosphereMat}>
+                <sphereGeometry
+                  args={[
+                    activeSphereRadius * 1.042,
+                    isHelioCenterSun ? 48 : 36,
+                    isHelioCenterSun ? 36 : 28,
+                  ]}
+                />
+              </mesh>
+
+              {/* Outer Blazing Fresnel Solar Corona (Catches Post-Processing Bloom) */}
+              <mesh material={solarSuite.sun.coronaMat}>
+                <sphereGeometry
+                  args={[
+                    activeSphereRadius * (isHelioCenterSun ? 1.19 : 1.22),
+                    isHelioCenterSun ? 48 : 36,
+                    isHelioCenterSun ? 36 : 28,
+                  ]}
+                />
+              </mesh>
+
+              {/* Heliocentric Centerpiece Sculpted Brushed-Gold Equatorial Ring & Polar Finials */}
+              {isHelioCenterSun && (
+                <>
+                  <mesh rotation={[Math.PI / 2, 0, 0]}>
+                    <torusGeometry args={[activeSphereRadius * 1.25, 0.034, 16, 84]} />
+                    <meshStandardMaterial
+                      color="#FEF08A"
+                      emissive="#F59E0B"
+                      emissiveIntensity={isHighlighted ? 0.72 : 0.46}
+                      metalness={0.88}
+                      roughness={0.18}
+                    />
+                  </mesh>
+                  <mesh position={[0, activeSphereRadius * 1.14, 0]}>
+                    <cylinderGeometry args={[0.022, 0.05, 0.32, 12]} />
+                    <meshStandardMaterial
+                      color="#FEF08A"
+                      emissive="#F59E0B"
+                      emissiveIntensity={0.55}
+                      metalness={0.9}
+                      roughness={0.18}
+                    />
+                  </mesh>
+                  <mesh position={[0, -activeSphereRadius * 1.14, 0]}>
+                    <cylinderGeometry args={[0.05, 0.022, 0.32, 12]} />
+                    <meshStandardMaterial
+                      color="#FEF08A"
+                      emissive="#F59E0B"
+                      emissiveIntensity={0.55}
+                      metalness={0.9}
+                      roughness={0.18}
+                    />
+                  </mesh>
+                </>
+              )}
+            </group>
+
+            {/* Slowly Precessing Outer Solar Armillary Gimbal (Heliocentric Centerpiece) vs Ecliptic Corona Ring (Geocentric) */}
+            {isHelioCenterSun ? (
+              <mesh ref={sunGimbalRef} rotation={[0.2, -0.35, 0]}>
+                <torusGeometry args={[activeSphereRadius * 1.33, 0.018, 14, 84]} />
+                <meshStandardMaterial
+                  color="#E3C582"
+                  emissive="#D97706"
+                  emissiveIntensity={0.38}
+                  metalness={0.86}
+                  roughness={0.24}
+                  transparent
+                  opacity={0.8}
+                />
+              </mesh>
+            ) : (
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry
+                  args={[activeSphereRadius * 1.24, activeSphereRadius * 1.72, 48]}
+                />
+                <meshBasicMaterial
+                  color="#FBBF24"
+                  transparent
+                  opacity={
+                    isDimmed && !isHighlighted
+                      ? 0.1
+                      : hasActiveEclipse || isHighlighted
+                        ? 0.62
+                        : 0.24
+                  }
+                  blending={THREE.AdditiveBlending}
+                  side={THREE.DoubleSide}
+                  depthWrite={false}
+                />
+              </mesh>
+            )}
+          </group>
         ) : (
-          <mesh>
-            <sphereGeometry
-              args={[
-                body.sphereRadius *
-                  scaleVisualMultiplier *
-                  (isSelected ? 1.22 : isHovered ? 1.16 : isAspectEndpointHovered ? 1.09 : 1),
-                28,
-                28,
-              ]}
-            />
-            <meshStandardMaterial
-              color={isVocMoon && !hasActiveEclipse && !isHovered ? '#64748B' : body.color}
-              emissive={body.id === 'Sun' ? '#F59E0B' : body.accentColor}
-              emissiveIntensity={
-                body.id === 'Sun'
-                  ? 1.5
-                  : isSelected || isHovered
-                    ? 1.05
+          /* 3. TEXTURED PLANETARY GLOBES + FRESNEL ATMOSPHERES + CASSINI / EPSILON RING SYSTEMS */
+          <group
+            rotation={[
+              body.id === 'Saturn' ? 0.32 : body.id === 'Uranus' ? 0.22 : 0.06,
+              body.id === 'Saturn' ? 0.24 : 0,
+              -(planetAsset?.axialTiltRad ?? 0),
+            ]}
+          >
+            <mesh ref={planetGlobeRef}>
+              <sphereGeometry args={[activeSphereRadius, 44, 32]} />
+              <meshStandardMaterial
+                map={planetAsset?.colorMap}
+                bumpMap={planetAsset?.bumpMap}
+                bumpScale={planetAsset?.bumpScale ?? 0.03}
+                roughnessMap={planetAsset?.roughnessMap}
+                roughness={planetAsset?.baseRoughness ?? 0.55}
+                metalness={planetAsset?.metalness ?? 0.1}
+                color={isMutedVoc ? '#94A3B8' : '#FFFFFF'}
+                emissiveMap={planetAsset?.emissiveMap}
+                emissive={isMutedVoc ? '#64748B' : '#FFFFFF'}
+                emissiveIntensity={
+                  isSelected || isHovered
+                    ? 1.08
                     : isAspectEndpointHovered
-                      ? 0.82
-                      : isDimmed || (isVocMoon && !hasActiveEclipse)
-                        ? 0.1
-                        : scale === 'GRAND'
-                          ? 0.62
-                          : scale === 'CYCLICAL'
-                            ? 0.52
-                            : 0.36
-              }
-              metalness={body.id === 'Sun' ? 0.1 : 0.55}
-              roughness={body.id === 'Sun' ? 0.2 : 0.32}
-              transparent={(isDimmed || (isVocMoon && !hasActiveEclipse)) && !isHovered}
-              opacity={
-                isHovered
-                  ? 1
-                  : isDimmed
-                    ? 0.28
-                    : isVocMoon && !hasActiveEclipse
-                      ? 0.65
-                      : 1
-              }
-            />
-          </mesh>
+                      ? 0.92
+                      : isDimmed
+                        ? 0.16
+                        : isMutedVoc
+                          ? 0.28
+                          : 0.76
+                }
+                transparent={(isDimmed || isMutedVoc) && !isHighlighted}
+                opacity={
+                  isHighlighted
+                    ? 1
+                    : isDimmed
+                      ? 0.28
+                      : isMutedVoc
+                        ? 0.72
+                        : 1
+                }
+              />
+            </mesh>
+
+            {/* Dual Rayleigh-Style Fresnel Atmospheric Limb Sheen & Corona */}
+            {planetAsset && !isDimmed && !isMutedVoc && (
+              <>
+                <mesh material={planetAsset.innerAtmoMat}>
+                  <sphereGeometry args={[activeSphereRadius * 1.036, 36, 28]} />
+                </mesh>
+                <mesh material={planetAsset.outerAtmoMat}>
+                  <sphereGeometry args={[activeSphereRadius * 1.12, 36, 28]} />
+                </mesh>
+              </>
+            )}
+
+            {/* Saturn Multi-Band Cassini Division Ring System (Aligned in Saturn's Equatorial Plane) */}
+            {body.id === 'Saturn' && planetAsset?.ringMap && (
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry
+                  args={[activeSphereRadius * 1.36, activeSphereRadius * 2.42, 80]}
+                />
+                <meshStandardMaterial
+                  map={planetAsset.ringMap}
+                  emissiveMap={planetAsset.ringMap}
+                  emissive="#F3DC9F"
+                  emissiveIntensity={isHighlighted ? 0.62 : isDimmed ? 0.12 : 0.42}
+                  roughness={0.42}
+                  metalness={0.16}
+                  side={THREE.DoubleSide}
+                  transparent
+                  opacity={isDimmed && !isHighlighted ? 0.22 : 0.96}
+                  depthWrite={false}
+                />
+              </mesh>
+            )}
+
+            {/* Uranus Sideways Translucent Cyan-Ice Epsilon Ring System */}
+            {body.id === 'Uranus' && planetAsset?.ringMap && (
+              <mesh rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry
+                  args={[activeSphereRadius * 1.34, activeSphereRadius * 1.82, 64]}
+                />
+                <meshBasicMaterial
+                  map={planetAsset.ringMap}
+                  side={THREE.DoubleSide}
+                  transparent
+                  opacity={isDimmed && !isHighlighted ? 0.16 : isHighlighted ? 0.88 : 0.64}
+                  depthWrite={false}
+                />
+              </mesh>
+            )}
+          </group>
         )}
 
-        {body.id === 'Saturn' && (
-          <mesh rotation={[Math.PI * 0.38, 0.25, 0]}>
-            <ringGeometry args={[0.58, 0.96, 48]} />
-            <meshStandardMaterial
-              color="#E3C582"
-              emissive="#8B6C35"
-              emissiveIntensity={isHovered ? 0.62 : 0.38}
-              side={THREE.DoubleSide}
-              transparent
-              opacity={isDimmed && !isHovered ? 0.22 : 0.86}
-            />
-          </mesh>
-        )}
-
-        {body.id === 'Sun' && (
-          <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[0.52, 0.88, 40]} />
-            <meshBasicMaterial
-              color="#FBBF24"
-              transparent
-              opacity={hasActiveEclipse || isHovered ? 0.8 : 0.35}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        )}
-
-        {(body.isRetrograde || body.stationState !== 'NONE' || isHighlighted) && (
-          <mesh ref={rxHaloRef} rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry
-              args={[
-                body.sphereRadius * scaleVisualMultiplier + 0.16,
-                body.sphereRadius * scaleVisualMultiplier +
-                  (isSelected || isHovered ? 0.4 : 0.28),
-                36,
-              ]}
-            />
-            <meshBasicMaterial
-              color={isSelected || isHovered ? '#F3DC9F' : rxBadgeColor}
-              transparent
-              opacity={isSelected || isHovered ? 0.94 : 0.78}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        )}
+        {/* Ecliptic Retrograde / Station / Focus Halo */}
+        {!isHelioCenterSun &&
+          (body.isRetrograde || body.stationState !== 'NONE' || isHighlighted) && (
+            <mesh ref={rxHaloRef} rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry
+                args={[
+                  baseBodyRadius + 0.18,
+                  baseBodyRadius + (isSelected || isHovered ? 0.42 : 0.3),
+                  40,
+                ]}
+              />
+              <meshBasicMaterial
+                color={isSelected || isHovered ? '#F3DC9F' : rxBadgeColor}
+                transparent
+                opacity={isSelected || isHovered ? 0.94 : 0.78}
+                side={THREE.DoubleSide}
+              />
+            </mesh>
+          )}
 
         {showStem && (
           <Line
             points={[
-              [0, body.sphereRadius * scaleVisualMultiplier + 0.08, 0],
+              [0, activeSphereRadius + 0.1, 0],
               [0, stemHeight, 0],
             ]}
             color={
@@ -2032,12 +2386,16 @@ function AstrolabeScene({
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const bezelTexture = useMemo(() => createZodiacBezelTexture(), []);
+  const earthAssets = useMemo(() => createProceduralEarthAssets(), []);
+  const solarSuite = useMemo(() => createProceduralSolarSystemSuite(), []);
 
   useEffect(() => {
     return () => {
       bezelTexture.dispose();
+      earthAssets.dispose();
+      solarSuite.dispose();
     };
-  }, [bezelTexture]);
+  }, [bezelTexture, earthAssets, solarSuite]);
 
   const trackRadii = useMemo(() => {
     if (viewMode === 'GEOCENTRIC') {
@@ -2051,15 +2409,15 @@ function AstrolabeScene({
         }));
     }
     return [
-      { id: 'Mercury', r: 3.1, scale: 'DAILY' as InfluenceScale, isZoneDivider: false },
-      { id: 'Venus', r: 4.2, scale: 'SWING' as InfluenceScale, isZoneDivider: false },
-      { id: 'Earth', r: 5.6, scale: 'SWING' as InfluenceScale, isZoneDivider: true },
-      { id: 'Mars', r: 7.4, scale: 'SWING' as InfluenceScale, isZoneDivider: false },
-      { id: 'Jupiter', r: 10.5, scale: 'CYCLICAL' as InfluenceScale, isZoneDivider: false },
-      { id: 'Saturn', r: 13.0, scale: 'CYCLICAL' as InfluenceScale, isZoneDivider: true },
-      { id: 'Uranus', r: 15.8, scale: 'GRAND' as InfluenceScale, isZoneDivider: false },
-      { id: 'Neptune', r: 18.0, scale: 'GRAND' as InfluenceScale, isZoneDivider: false },
-      { id: 'Pluto', r: 20.2, scale: 'GRAND' as InfluenceScale, isZoneDivider: true },
+      { id: 'Mercury', r: 3.9, scale: 'DAILY' as InfluenceScale, isZoneDivider: false },
+      { id: 'Venus', r: 5.1, scale: 'SWING' as InfluenceScale, isZoneDivider: false },
+      { id: 'Earth', r: 6.5, scale: 'SWING' as InfluenceScale, isZoneDivider: true },
+      { id: 'Mars', r: 8.4, scale: 'SWING' as InfluenceScale, isZoneDivider: false },
+      { id: 'Jupiter', r: 10.9, scale: 'CYCLICAL' as InfluenceScale, isZoneDivider: false },
+      { id: 'Saturn', r: 13.5, scale: 'CYCLICAL' as InfluenceScale, isZoneDivider: true },
+      { id: 'Uranus', r: 16.8, scale: 'GRAND' as InfluenceScale, isZoneDivider: false },
+      { id: 'Neptune', r: 18.7, scale: 'GRAND' as InfluenceScale, isZoneDivider: false },
+      { id: 'Pluto', r: 20.5, scale: 'GRAND' as InfluenceScale, isZoneDivider: true },
     ];
   }, [snapshot.bodyList, viewMode]);
 
@@ -2069,8 +2427,8 @@ function AstrolabeScene({
     const vN = new THREE.Vector3(...pN);
     const vS = new THREE.Vector3(...pS);
     const spans: Array<[number, number]> = [
-      [0.09, 0.415],
-      [0.585, 0.91],
+      [0.09, 0.408],
+      [0.592, 0.91],
     ];
     const segs: Array<{
       pos: [number, number, number];
@@ -2089,8 +2447,8 @@ function AstrolabeScene({
         scale: [0.28, len, 0.28],
       });
     }
-    const innerN = vN.clone().lerp(vS, 0.421);
-    const innerS = vN.clone().lerp(vS, 0.579);
+    const innerN = vN.clone().lerp(vS, 0.414);
+    const innerS = vN.clone().lerp(vS, 0.586);
     return {
       nodalAxisNorthRay: [pN, [innerN.x, innerN.y, innerN.z]] as [number, number, number][],
       nodalAxisSouthRay: [[innerS.x, innerS.y, innerS.z], pS] as [number, number, number][],
@@ -2127,6 +2485,9 @@ function AstrolabeScene({
     <>
       <color attach="background" args={['#07090E']} />
       <fog attach="fog" args={['#07090E', 72, 165]} />
+
+      {/* 360° Multi-Depth 3D Parallax Starfield & Galactic Stardust Band */}
+      <DeepSpaceStarfield3D />
 
       <ambientLight intensity={0.68} />
       <pointLight position={[0, 18, 8]} intensity={1.8} color="#FFF3D6" />
@@ -2210,14 +2571,10 @@ function AstrolabeScene({
         </group>
       )}
 
-      {/* Radial 30° Sign Spokes */}
+      {/* Radial 30° Sign Spokes (Meet both Geocentric Earth & Heliocentric Sun r=2.65 Sanctuary Plinths) */}
       <group>
         {ZODIAC_SIGNS.map((s) => {
-          const inner = eclipticToWorld(
-            s.startDeg,
-            viewMode === 'GEOCENTRIC' ? 2.46 : 2.2,
-            0,
-          );
+          const inner = eclipticToWorld(s.startDeg, 2.66, 0);
           const outer = eclipticToWorld(s.startDeg, BEZEL_INNER, 0);
           return (
             <Line
@@ -2441,7 +2798,7 @@ function AstrolabeScene({
                 ]}
                 rotation={[-Math.PI / 2, 0, 0]}
               >
-                <ringGeometry args={[1.05, 1.55, 48]} />
+                <ringGeometry args={[1.22, 1.78, 48]} />
                 <meshBasicMaterial
                   color="#FB7185"
                   transparent
@@ -2501,6 +2858,7 @@ function AstrolabeScene({
       {viewMode === 'GEOCENTRIC' ? (
         <EarthCenterpiece3D
           mode="GEOCENTRIC"
+          earthAssets={earthAssets}
           onClearFocus={() => {
             if (selectedBody) onSelectBody(null);
           }}
@@ -2508,7 +2866,7 @@ function AstrolabeScene({
       ) : (
         <group>
           <group position={layout.earthHelioPos}>
-            <EarthCenterpiece3D mode="HELIOCENTRIC" />
+            <EarthCenterpiece3D mode="HELIOCENTRIC" earthAssets={earthAssets} />
           </group>
 
           {layout.helioSightlines.map((sl) => (
@@ -2524,7 +2882,7 @@ function AstrolabeScene({
                 opacity={0.85}
               />
               <mesh position={sl.bezelHit}>
-                <sphereGeometry args={[0.22, 16, 16]} />
+                <sphereGeometry args={[0.24, 16, 16]} />
                 <meshBasicMaterial color={sl.color} />
               </mesh>
             </group>
@@ -2589,19 +2947,24 @@ function AstrolabeScene({
             ));
         const tier = layout.labelTiers[b.id] ?? 0;
         const baseStem =
-          b.influenceScale === 'GRAND'
-            ? 1.05
-            : b.influenceScale === 'CYCLICAL'
-              ? 0.85
-              : b.influenceScale === 'SWING'
-                ? 0.65
-                : 0.42;
+          viewMode === 'HELIOCENTRIC' && b.id === 'Sun'
+            ? 1.72
+            : viewMode === 'HELIOCENTRIC' && b.id === 'Moon'
+              ? 0.48
+              : b.influenceScale === 'GRAND'
+                ? 1.26
+                : b.influenceScale === 'CYCLICAL'
+                  ? 1.06
+                  : b.influenceScale === 'SWING'
+                    ? 0.86
+                    : 0.58;
         const stemHeight = baseStem + tier * 0.62;
 
         return (
           <CelestialBodyMesh
             key={b.id}
             body={b}
+            solarSuite={solarSuite}
             position={bp.pos}
             orbitRadius={bp.radius}
             orbitLon={bp.lon}
@@ -2819,6 +3182,12 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   const layout = useMemo<ComputedSceneLayout>(() => {
     const visibleBodies = snapshot.bodyList;
 
+    const earthHelioPos = eclipticToWorld(
+      snapshot.earthHelio.elon,
+      6.5,
+      snapshot.earthHelio.elat,
+    );
+
     const bodyPositions = {} as Record<
       BodyId,
       { pos: [number, number, number]; radius: number; lon: number }
@@ -2830,6 +3199,17 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           radius: b.trackRadius,
           lon: b.elon,
         };
+      } else if (b.id === 'Moon') {
+        const moonOffset = eclipticToWorld(b.elon, 1.04, b.elat * 0.35);
+        bodyPositions.Moon = {
+          pos: [
+            earthHelioPos[0] + moonOffset[0],
+            earthHelioPos[1] + moonOffset[1],
+            earthHelioPos[2] + moonOffset[2],
+          ],
+          radius: 0,
+          lon: b.helioElon,
+        };
       } else {
         const r = b.helioTrackRadius;
         const lon = b.id === 'Sun' ? 0 : b.helioElon;
@@ -2840,12 +3220,6 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         };
       }
     }
-
-    const earthHelioPos = eclipticToWorld(
-      snapshot.earthHelio.elon,
-      5.6,
-      snapshot.earthHelio.elat,
-    );
 
     const sorted = [...visibleBodies].sort(
       (a, b) => bodyPositions[a.id].lon - bodyPositions[b.id].lon,
@@ -2918,13 +3292,17 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     for (const b of visibleBodies) {
       const bp = bodyPositions[b.id].pos;
       const baseStem =
-        b.influenceScale === 'GRAND'
-          ? 1.05
-          : b.influenceScale === 'CYCLICAL'
-            ? 0.85
-            : b.influenceScale === 'SWING'
-              ? 0.65
-              : 0.42;
+        viewMode === 'HELIOCENTRIC' && b.id === 'Sun'
+          ? 1.72
+          : viewMode === 'HELIOCENTRIC' && b.id === 'Moon'
+            ? 0.48
+            : b.influenceScale === 'GRAND'
+              ? 1.26
+              : b.influenceScale === 'CYCLICAL'
+                ? 1.06
+                : b.influenceScale === 'SWING'
+                  ? 0.86
+                  : 0.58;
       const stemH = baseStem + (labelTiers[b.id] ?? 0) * 0.62;
       projectedAnchors.push({
         key: `body-${b.id}`,
@@ -2935,18 +3313,18 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
       const sunP = bodyPositions.Sun.pos;
       projectedAnchors.push({
         key: 'eclipse-callout',
-        worldPos: [sunP[0], sunP[1] + 2.35, sunP[2]],
+        worldPos: [sunP[0], sunP[1] + 2.6, sunP[2]],
       });
     }
     if (viewMode === 'HELIOCENTRIC') {
       projectedAnchors.push({
         key: 'helio-earth',
-        worldPos: [earthHelioPos[0], earthHelioPos[1] + 0.72, earthHelioPos[2]],
+        worldPos: [earthHelioPos[0], earthHelioPos[1] + 0.88, earthHelioPos[2]],
       });
       for (const sl of helioSightlines) {
         projectedAnchors.push({
           key: `sight-${sl.id}`,
-          worldPos: [sl.bezelHit[0], 0.72, sl.bezelHit[2]],
+          worldPos: [sl.bezelHit[0], 0.76, sl.bezelHit[2]],
         });
       }
     }
@@ -4797,7 +5175,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
 
       {/* Three.js WebGL Viewport */}
       <Canvas
-        camera={{ position: [0, 31.5, 34.5], fov: 42, near: 0.1, far: 240 }}
+        camera={{ position: [0, 31.5, 34.5], fov: 42, near: 0.1, far: 650 }}
         dpr={[1, 2]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
