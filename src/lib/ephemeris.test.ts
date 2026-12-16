@@ -273,16 +273,12 @@ describe('Astronomical & Ephemeris Engine Checkpoints', () => {
     expect(eclipseIntel.directionBadge).toContain('ECLIPSE');
   });
 
-  it('Checkpoint 8 — 5-Layer Astronomical Milky Way, Volumetric Dust, Star Clusters & 3D Space Dust integrity', () => {
+  it('Checkpoint 8 — 3-Layer Dimensional 3D Starfield, Star Clusters, Diffraction Spikes & Pinpoint Stardust integrity', () => {
     const assets = createDeepSpaceStarfieldAssets();
 
-    // Layer 1: Milky Way Sky-Dome (r = 420)
-    expect(assets.milkyWayDomeGeometry.parameters.radius).toBe(420);
-    expect(assets.milkyWayDomeMaterial.uniforms.uGalInvMatrix.value).toBeDefined();
-
-    // Layer 2: Deep Galactic Starbed (8,200 stars in r=[215..395])
+    // Layer 1: Deep Galactic Starbed (7,600 stars in r=[215..395])
     const deepPos = assets.deepStarsGeometry.getAttribute('position');
-    expect(deepPos.count).toBe(8200);
+    expect(deepPos.count).toBe(7600);
     for (let i = 0; i < deepPos.count; i += 97) {
       const r = Math.hypot(deepPos.getX(i), deepPos.getY(i), deepPos.getZ(i));
       expect(Number.isFinite(r)).toBe(true);
@@ -290,17 +286,7 @@ describe('Astronomical & Ephemeris Engine Checkpoints', () => {
       expect(r).toBeLessThanOrEqual(395.5);
     }
 
-    // Layer 3: 3D Volumetric Dust & Nebula Cloud Quads (dark Bok globules + emission + Pleiades cocoons)
-    const nebPos = assets.volumetricNebulaGeometry.getAttribute('position');
-    const nebIdx = assets.volumetricNebulaGeometry.getIndex();
-    expect(nebPos.count).toBeGreaterThanOrEqual(600);
-    expect(nebIdx).not.toBeNull();
-    expect(nebIdx!.count).toBe((nebPos.count / 4) * 6);
-    for (let i = 0; i < nebIdx!.count; i++) {
-      expect(nebIdx!.getX(i)).toBeLessThan(nebPos.count);
-    }
-
-    // Layer 4: Foreground Parallax Stars, 14 Open Clusters & Diffraction Beacons
+    // Layer 2: Foreground Parallax Stars, 14 Open Clusters & Diffraction Beacons
     const fgPos = assets.foregroundStarsGeometry.getAttribute('position');
     const fgSpike = assets.foregroundStarsGeometry.getAttribute('aSpike');
     expect(fgPos.count).toBeGreaterThan(3700);
@@ -310,19 +296,18 @@ describe('Astronomical & Ephemeris Engine Checkpoints', () => {
     }
     expect(spikedCount).toBeGreaterThan(70);
 
-    // Layer 5: 3D Cosmic & Zodiacal Space-Dust Simulation (1,280 motes outside inner astrolabe)
+    // Layer 3: Near-Field 3D Pinpoint Micro-Stardust (720 motes outside inner astrolabe)
     const dustPos = assets.cosmicDustGeometry.getAttribute('position');
-    expect(dustPos.count).toBe(1280);
+    expect(dustPos.count).toBe(720);
     for (let i = 0; i < dustPos.count; i += 31) {
       const r = Math.hypot(dustPos.getX(i), dustPos.getY(i), dustPos.getZ(i));
       expect(Number.isFinite(r)).toBe(true);
-      expect(r).toBeGreaterThanOrEqual(25);
+      expect(r).toBeGreaterThanOrEqual(31.5);
     }
 
     // Uniform synchronization & disposal
     assets.update(42.5, 2);
     expect(assets.deepStarsMaterial.uniforms.uTime.value).toBe(42.5);
-    expect(assets.volumetricNebulaMaterial.uniforms.uTime.value).toBe(42.5);
     expect(assets.foregroundStarsMaterial.uniforms.uTime.value).toBe(42.5);
     expect(assets.cosmicDustMaterial.uniforms.uTime.value).toBe(42.5);
     expect(assets.cosmicDustMaterial.uniforms.uPixelRatio.value).toBe(2);

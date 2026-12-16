@@ -1600,15 +1600,7 @@ function DeepSpaceStarfield3D() {
   return (
     <>
       <group ref={celestialGroupRef}>
-        {/* Layer 1: 360° Volumetric Milky Way, Sagittarius Bulge, Great Rift Extinction & M31 */}
-        <mesh
-          geometry={starfield.milkyWayDomeGeometry}
-          material={starfield.milkyWayDomeMaterial}
-          renderOrder={-20}
-          frustumCulled={false}
-          raycast={NOOP_RAYCAST}
-        />
-        {/* Layer 2: Deep Galactic Star-Cloud & Dust-Reddened Background Starbed */}
+        {/* Layer 1: Deep Galactic Star-Cloud & Dust-Reddened Background Starbed */}
         <points
           geometry={starfield.deepStarsGeometry}
           material={starfield.deepStarsMaterial}
@@ -1616,15 +1608,7 @@ function DeepSpaceStarfield3D() {
           frustumCulled={false}
           raycast={NOOP_RAYCAST}
         />
-        {/* Layer 3: 3D Volumetric Interstellar Dust Lanes, Bok Globules & Nebula Filaments */}
-        <mesh
-          geometry={starfield.volumetricNebulaGeometry}
-          material={starfield.volumetricNebulaMaterial}
-          renderOrder={-16}
-          frustumCulled={false}
-          raycast={NOOP_RAYCAST}
-        />
-        {/* Layer 4: Foreground Parallax Stars, 14 Open Clusters & 4-Point Diffraction Beacons */}
+        {/* Layer 2: Foreground 3D Parallax Stars, 14 Open Clusters & 4-Point Diffraction Beacons */}
         <points
           geometry={starfield.foregroundStarsGeometry}
           material={starfield.foregroundStarsMaterial}
@@ -1634,7 +1618,7 @@ function DeepSpaceStarfield3D() {
         />
       </group>
 
-      {/* Layer 5: Living 3D Cosmic & Zodiacal Space-Dust Simulation surrounding the Astrolabe */}
+      {/* Layer 3: Crisp Near-Field 3D Pinpoint Micro-Stardust surrounding the outer Astrolabe */}
       <points
         geometry={starfield.cosmicDustGeometry}
         material={starfield.cosmicDustMaterial}
