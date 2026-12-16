@@ -1575,8 +1575,10 @@ function AspectBeam3D({
   );
 }
 
+const NOOP_RAYCAST: THREE.Object3D['raycast'] = () => {};
+
 function DeepSpaceStarfield3D() {
-  const groupRef = useRef<THREE.Group>(null);
+  const celestialGroupRef = useRef<THREE.Group>(null);
   const starfield = useMemo(() => createDeepSpaceStarfieldAssets(), []);
 
   useEffect(() => {
@@ -1587,30 +1589,60 @@ function DeepSpaceStarfield3D() {
 
   useFrame(({ clock, gl }) => {
     const t = clock.getElapsedTime();
-    starfield.starsMaterial.uniforms.uTime.value = t;
     const pr = Math.min(gl.getPixelRatio(), 2);
-    starfield.starsMaterial.uniforms.uPixelRatio.value = pr;
-    starfield.nebulaMaterial.uniforms.uPixelRatio.value = pr;
-    if (groupRef.current) {
-      groupRef.current.rotation.y = t * 0.0018;
+    starfield.update(t, pr);
+    if (celestialGroupRef.current) {
+      // Majestic sidereal drift across the 360° celestial sphere
+      celestialGroupRef.current.rotation.y = t * 0.00085;
     }
   });
 
   return (
-    <group ref={groupRef}>
+    <>
+      <group ref={celestialGroupRef}>
+        {/* Layer 1: 360° Volumetric Milky Way, Sagittarius Bulge, Great Rift Extinction & M31 */}
+        <mesh
+          geometry={starfield.milkyWayDomeGeometry}
+          material={starfield.milkyWayDomeMaterial}
+          renderOrder={-20}
+          frustumCulled={false}
+          raycast={NOOP_RAYCAST}
+        />
+        {/* Layer 2: Deep Galactic Star-Cloud & Dust-Reddened Background Starbed */}
+        <points
+          geometry={starfield.deepStarsGeometry}
+          material={starfield.deepStarsMaterial}
+          renderOrder={-18}
+          frustumCulled={false}
+          raycast={NOOP_RAYCAST}
+        />
+        {/* Layer 3: 3D Volumetric Interstellar Dust Lanes, Bok Globules & Nebula Filaments */}
+        <mesh
+          geometry={starfield.volumetricNebulaGeometry}
+          material={starfield.volumetricNebulaMaterial}
+          renderOrder={-16}
+          frustumCulled={false}
+          raycast={NOOP_RAYCAST}
+        />
+        {/* Layer 4: Foreground Parallax Stars, 14 Open Clusters & 4-Point Diffraction Beacons */}
+        <points
+          geometry={starfield.foregroundStarsGeometry}
+          material={starfield.foregroundStarsMaterial}
+          renderOrder={-14}
+          frustumCulled={false}
+          raycast={NOOP_RAYCAST}
+        />
+      </group>
+
+      {/* Layer 5: Living 3D Cosmic & Zodiacal Space-Dust Simulation surrounding the Astrolabe */}
       <points
-        geometry={starfield.nebulaGeometry}
-        material={starfield.nebulaMaterial}
+        geometry={starfield.cosmicDustGeometry}
+        material={starfield.cosmicDustMaterial}
         renderOrder={-12}
         frustumCulled={false}
+        raycast={NOOP_RAYCAST}
       />
-      <points
-        geometry={starfield.starsGeometry}
-        material={starfield.starsMaterial}
-        renderOrder={-11}
-        frustumCulled={false}
-      />
-    </group>
+    </>
   );
 }
 
@@ -5428,7 +5460,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
 
       {/* Three.js WebGL Viewport */}
       <Canvas
-        camera={{ position: [0, 31.5, 34.5], fov: 42, near: 0.1, far: 650 }}
+        camera={{ position: [0, 31.5, 34.5], fov: 42, near: 0.1, far: 950 }}
         dpr={[1, 2]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >

@@ -11,6 +11,7 @@ import {
   getMacroInflectionBookmarks,
   shortestAngularSeparation,
 } from './ephemeris';
+import { createDeepSpaceStarfieldAssets } from './proceduralCelestialAssets';
 
 describe('Astronomical & Ephemeris Engine Checkpoints', () => {
   it('Checkpoint 1 — Nov 12, 2026: Jupiter (~25° Leo) conjunct Mean South Node (~25° Leo), Venus Rx ending Nov 13–14, 2026', () => {
@@ -270,5 +271,62 @@ describe('Astronomical & Ephemeris Engine Checkpoints', () => {
     const eclipseIntel = buildAspectTooltipIntel(eclipseConj!, eclipseSnap);
     expect(eclipseIntel.directionTone).toBe('VOLATILE');
     expect(eclipseIntel.directionBadge).toContain('ECLIPSE');
+  });
+
+  it('Checkpoint 8 — 5-Layer Astronomical Milky Way, Volumetric Dust, Star Clusters & 3D Space Dust integrity', () => {
+    const assets = createDeepSpaceStarfieldAssets();
+
+    // Layer 1: Milky Way Sky-Dome (r = 420)
+    expect(assets.milkyWayDomeGeometry.parameters.radius).toBe(420);
+    expect(assets.milkyWayDomeMaterial.uniforms.uGalInvMatrix.value).toBeDefined();
+
+    // Layer 2: Deep Galactic Starbed (8,200 stars in r=[215..395])
+    const deepPos = assets.deepStarsGeometry.getAttribute('position');
+    expect(deepPos.count).toBe(8200);
+    for (let i = 0; i < deepPos.count; i += 97) {
+      const r = Math.hypot(deepPos.getX(i), deepPos.getY(i), deepPos.getZ(i));
+      expect(Number.isFinite(r)).toBe(true);
+      expect(r).toBeGreaterThanOrEqual(214.5);
+      expect(r).toBeLessThanOrEqual(395.5);
+    }
+
+    // Layer 3: 3D Volumetric Dust & Nebula Cloud Quads (dark Bok globules + emission + Pleiades cocoons)
+    const nebPos = assets.volumetricNebulaGeometry.getAttribute('position');
+    const nebIdx = assets.volumetricNebulaGeometry.getIndex();
+    expect(nebPos.count).toBeGreaterThanOrEqual(600);
+    expect(nebIdx).not.toBeNull();
+    expect(nebIdx!.count).toBe((nebPos.count / 4) * 6);
+    for (let i = 0; i < nebIdx!.count; i++) {
+      expect(nebIdx!.getX(i)).toBeLessThan(nebPos.count);
+    }
+
+    // Layer 4: Foreground Parallax Stars, 14 Open Clusters & Diffraction Beacons
+    const fgPos = assets.foregroundStarsGeometry.getAttribute('position');
+    const fgSpike = assets.foregroundStarsGeometry.getAttribute('aSpike');
+    expect(fgPos.count).toBeGreaterThan(3700);
+    let spikedCount = 0;
+    for (let i = 0; i < fgSpike.count; i++) {
+      if (fgSpike.getX(i) > 0.5) spikedCount++;
+    }
+    expect(spikedCount).toBeGreaterThan(70);
+
+    // Layer 5: 3D Cosmic & Zodiacal Space-Dust Simulation (1,280 motes outside inner astrolabe)
+    const dustPos = assets.cosmicDustGeometry.getAttribute('position');
+    expect(dustPos.count).toBe(1280);
+    for (let i = 0; i < dustPos.count; i += 31) {
+      const r = Math.hypot(dustPos.getX(i), dustPos.getY(i), dustPos.getZ(i));
+      expect(Number.isFinite(r)).toBe(true);
+      expect(r).toBeGreaterThanOrEqual(25);
+    }
+
+    // Uniform synchronization & disposal
+    assets.update(42.5, 2);
+    expect(assets.deepStarsMaterial.uniforms.uTime.value).toBe(42.5);
+    expect(assets.volumetricNebulaMaterial.uniforms.uTime.value).toBe(42.5);
+    expect(assets.foregroundStarsMaterial.uniforms.uTime.value).toBe(42.5);
+    expect(assets.cosmicDustMaterial.uniforms.uTime.value).toBe(42.5);
+    expect(assets.cosmicDustMaterial.uniforms.uPixelRatio.value).toBe(2);
+
+    assets.dispose();
   });
 });
