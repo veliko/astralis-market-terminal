@@ -2759,330 +2759,183 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           )}
         </div>
 
-        {/* TOP-RIGHT CORNER: Icon Dropdown (HUD, Camera View & 3D Optics) + Influence Hierarchy Dropdown + Stacked Planet Inspector */}
+        {/* TOP-RIGHT CORNER: Unified 3-Row Scene Control Card (Influence Hierarchy + Optics + Bodies + Beams) + Stacked Planet Inspector */}
         <div
           ref={rightClusterRef}
           className="flex flex-col items-end gap-2 max-w-[calc(100vw-24px)] ml-auto"
         >
-          <div className="pointer-events-auto relative z-30 flex items-center gap-1.5">
-            {/* 1. Icon Dropdown Button: View, HUD & 3D Astrolabe Optics */}
-            <button
-              id="astrolabe-optics-dropdown-btn"
-              type="button"
-              onClick={() => {
-                setOpticsMenuOpen((open) => {
-                  const next = !open;
-                  if (next) setHierarchyExpanded(false);
-                  return next;
-                });
-              }}
-              aria-expanded={opticsMenuOpen}
-              aria-label="3D Astrolabe Optics, Camera View & HUD Settings"
-              title="View, HUD & 3D Astrolabe Optics"
-              className={`relative flex h-8 items-center gap-1 rounded-md border px-2.5 backdrop-blur-md shadow-xl transition cursor-pointer ${
-                opticsMenuOpen
-                  ? 'border-[#F3DC9F]/80 bg-[#131B2C]/96 text-[#F3DC9F] shadow-[0_0_14px_rgba(200,164,93,0.25)]'
-                  : 'border-[#C8A45D]/35 bg-[#090D16]/94 text-slate-200 hover:border-[#C8A45D]/70 hover:text-[#F3DC9F]'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-[#C8A45D]" />
-              {opticsMenuOpen ? (
-                <ChevronUp className="h-3 w-3 text-[#F3DC9F]" />
-              ) : (
-                <ChevronDown className="h-3 w-3 text-slate-400" />
-              )}
-              {hasCustomOptics && (
-                <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-[#07090E]" />
-              )}
-            </button>
+          <div className="pointer-events-auto relative z-30 w-[344px] sm:w-[424px] max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/35 bg-[#090D16]/94 px-2.5 py-2 backdrop-blur-md shadow-2xl">
+            {/* Row 1: Influence Hierarchy Dropdown Trigger + View/HUD/3D Optics Trigger (Matches Temporal Row 1 Height) */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  id="influence-hierarchy-dropdown-btn"
+                  type="button"
+                  onClick={() => {
+                    setHierarchyExpanded((open) => {
+                      const next = !open;
+                      if (next) setOpticsMenuOpen(false);
+                      return next;
+                    });
+                  }}
+                  aria-expanded={hierarchyExpanded}
+                  title="Toggle Influence Hierarchy Layers"
+                  className="flex items-center gap-1.5 min-w-0 cursor-pointer hover:opacity-90 transition"
+                >
+                  <Layers className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]" />
+                  <span className="font-mono-tabular text-[11px] font-bold uppercase tracking-wider text-[#F3DC9F] whitespace-nowrap">
+                    Influence Hierarchy
+                  </span>
+                  {!allScalesActive ? (
+                    <span className="rounded border border-[#C8A45D]/45 bg-[#C8A45D]/15 px-1.5 py-[0.5px] font-mono-tabular text-[9px] font-semibold text-[#F3DC9F]">
+                      {(['GRAND', 'CYCLICAL', 'SWING', 'DAILY'] as InfluenceScale[])
+                        .filter((s) => activeScales[s])
+                        .map((s) => s.slice(0, 3))
+                        .join('+')}
+                    </span>
+                  ) : (
+                    <span className="rounded border border-slate-800 bg-[#0D1320] px-1.5 py-[0.5px] font-mono-tabular text-[9px] text-slate-400">
+                      All 4
+                    </span>
+                  )}
+                  {hierarchyExpanded ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#F3DC9F]" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  )}
+                </button>
 
-            {/* 2. Influence Hierarchy Dropdown Trigger (Lives directly next to Optics Icon Button) */}
-            <div
-              className={`flex h-8 items-center gap-1.5 rounded-md border px-2.5 backdrop-blur-md shadow-xl transition ${
-                hierarchyExpanded
-                  ? 'border-[#F3DC9F]/75 bg-[#111827]/96'
-                  : 'border-[#C8A45D]/35 bg-[#090D16]/94 hover:border-[#C8A45D]/65'
-              }`}
-            >
+                {!allScalesActive && (
+                  <button
+                    type="button"
+                    onClick={resetAllScales}
+                    className="shrink-0 rounded border border-[#C8A45D]/60 bg-[#C8A45D]/20 px-1.5 py-[0.5px] font-mono-tabular text-[9px] font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#C8A45D]/35 transition cursor-pointer"
+                    title="Reset to all 4 timeframe layers"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+
               <button
-                id="influence-hierarchy-dropdown-btn"
+                id="astrolabe-optics-dropdown-btn"
                 type="button"
                 onClick={() => {
-                  setHierarchyExpanded((open) => {
+                  setOpticsMenuOpen((open) => {
                     const next = !open;
-                    if (next) setOpticsMenuOpen(false);
+                    if (next) setHierarchyExpanded(false);
                     return next;
                   });
                 }}
-                aria-expanded={hierarchyExpanded}
-                title="Toggle Influence Hierarchy Layers"
-                className="flex h-full items-center gap-1.5 cursor-pointer"
+                aria-expanded={opticsMenuOpen}
+                aria-label="3D Astrolabe Optics, Camera View & HUD Settings"
+                title="View, HUD & 3D Astrolabe Optics"
+                className={`relative shrink-0 flex h-5 items-center gap-1 rounded border px-2 font-mono-tabular text-[9.5px] font-semibold transition cursor-pointer ${
+                  opticsMenuOpen
+                    ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F]'
+                    : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
+                }`}
               >
-                <Layers className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]" />
-                <span className="font-mono-tabular text-[10.5px] font-bold uppercase tracking-wider text-[#F3DC9F] whitespace-nowrap">
-                  Influence Hierarchy
-                </span>
-                {!allScalesActive ? (
-                  <span className="rounded border border-[#C8A45D]/45 bg-[#C8A45D]/15 px-1.5 py-[0.5px] font-mono-tabular text-[9px] font-semibold text-[#F3DC9F]">
-                    {(['GRAND', 'CYCLICAL', 'SWING', 'DAILY'] as InfluenceScale[])
-                      .filter((s) => activeScales[s])
-                      .map((s) => s.slice(0, 3))
-                      .join('+')}
-                  </span>
+                <SlidersHorizontal className="h-3 w-3 text-[#C8A45D]" />
+                <span>Optics</span>
+                {opticsMenuOpen ? (
+                  <ChevronUp className="h-3 w-3 text-[#F3DC9F]" />
                 ) : (
-                  <span className="font-mono-tabular text-[9px] text-slate-400">
-                    All 4
-                  </span>
+                  <ChevronDown className="h-3 w-3 text-slate-400" />
                 )}
-                {hierarchyExpanded ? (
-                  <ChevronUp className="h-3.5 w-3.5 text-[#F3DC9F]" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                {hasCustomOptics && (
+                  <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-[#07090E]" />
                 )}
               </button>
-
-              {!allScalesActive && (
-                <button
-                  type="button"
-                  onClick={resetAllScales}
-                  className="ml-0.5 rounded border border-[#C8A45D]/60 bg-[#C8A45D]/20 px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#C8A45D]/35 transition cursor-pointer"
-                  title="Reset to all 4 timeframe layers"
-                >
-                  Reset
-                </button>
-              )}
             </div>
 
-            {/* POPOVER A: View Selector, HUD Density & 3D Astrolabe Optics (Right-anchored so it never clips off viewport edge) */}
-            {opticsMenuOpen && (
-              <div
-                role="dialog"
-                aria-label="View, HUD and 3D Astrolabe Optics"
-                className="absolute top-full right-0 mt-1.5 z-40 w-72 max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/45 bg-[#090D16]/96 p-3 backdrop-blur-xl shadow-2xl space-y-3"
-              >
-                <div className="flex items-center justify-between border-b border-slate-800/85 pb-2">
-                  <span className="font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
-                    View, HUD &amp; 3D Optics
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setOpticsMenuOpen(false)}
-                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
-                    aria-label="Close optics menu"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                {/* Camera View Preset + Recenter */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
-                    <span>Camera View</span>
+            {/* Row 2: Quick Body Selector Strip Grouped from Outer (Grand) -> Inner (Daily) */}
+            <div className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-slate-800/80 pt-1.5">
+              <span className="w-10 shrink-0 font-mono-tabular text-[9.5px] font-semibold uppercase tracking-wider text-[#C8A45D]">
+                Bodies
+              </span>
+              <div className="flex flex-wrap items-center gap-0.5 flex-1 min-w-0 justify-between">
+                {[...snapshot.bodyList].reverse().map((b) => {
+                  const active = selectedBody === b.id;
+                  const isScaleVisible = active || activeScaleBodyIds.has(b.id);
+                  const isVoc =
+                    b.id === 'Moon' &&
+                    snapshot.lunar.isVoidOfCourse &&
+                    !snapshot.lunar.eclipse;
+                  return (
                     <button
-                      id="camera-reset-btn"
+                      key={b.id}
                       type="button"
-                      onClick={() =>
-                        setCameraPreset((p) => ({ mode: 'RECENTER', seq: p.seq + 1 }))
-                      }
-                      className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[9.5px] font-semibold text-[#E3C582] hover:bg-slate-800/90 hover:text-[#F3DC9F] cursor-pointer"
-                      title="Recenter Pan Target to Origin (or double-click floor)"
-                    >
-                      <RotateCcw className="h-2.5 w-2.5" /> Center Origin
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[11px]">
-                    <button
-                      id="camera-perspective-btn"
-                      type="button"
-                      onClick={() => {
-                        setActiveCameraView('PERSPECTIVE');
-                        setCameraPreset((p) => ({ mode: 'PERSPECTIVE', seq: p.seq + 1 }));
-                      }}
-                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition cursor-pointer ${
-                        activeCameraView === 'PERSPECTIVE'
-                          ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200'
+                      onClick={() => onSelectBody(active ? null : b.id)}
+                      onMouseEnter={() => handleHoverBodyStart(b.id)}
+                      onMouseLeave={() => handleHoverBodyEnd(b.id)}
+                      className={`flex h-6 items-center gap-0.5 rounded px-1.5 font-mono-tabular text-[10.5px] transition cursor-pointer ${
+                        !isScaleVisible ? 'opacity-35 hover:opacity-90 ' : ''
+                      }${
+                        active
+                          ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#F3DC9F]/70'
+                          : b.isRetrograde
+                            ? 'text-red-300 hover:bg-slate-800/80 border border-red-500/30'
+                            : isVoc
+                              ? 'text-slate-500 hover:bg-slate-800/80 border border-transparent'
+                              : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
                       }`}
                     >
-                      <Compass className="h-3.5 w-3.5 text-[#C8A45D]" /> 3D Tilt
-                    </button>
-                    <button
-                      id="camera-topdown-btn"
-                      type="button"
-                      onClick={() => {
-                        setActiveCameraView('TOPDOWN');
-                        setCameraPreset((p) => ({ mode: 'TOPDOWN', seq: p.seq + 1 }));
-                      }}
-                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition cursor-pointer ${
-                        activeCameraView === 'TOPDOWN'
-                          ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <Focus className="h-3.5 w-3.5 text-[#C8A45D]" /> Top-Down
-                    </button>
-                  </div>
-                </div>
-
-                {/* Coordinate Frame (from 3D Astrolabe Optics) */}
-                <div className="space-y-1">
-                  <div className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
-                    Coordinate Frame
-                  </div>
-                  <div className="grid grid-cols-2 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => onChangeViewMode('GEOCENTRIC')}
-                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition cursor-pointer ${
-                        viewMode === 'GEOCENTRIC'
-                          ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <Globe className="h-3.5 w-3.5 text-sky-400" /> Geocentric
-                    </button>
-                    <button
-                      id="toggle-coordinate-view"
-                      type="button"
-                      onClick={() => onChangeViewMode('HELIOCENTRIC')}
-                      className={`flex items-center justify-center gap-1.5 rounded px-2 py-1.5 transition cursor-pointer ${
-                        viewMode === 'HELIOCENTRIC'
-                          ? 'border border-sky-400/55 bg-sky-500/20 text-sky-200 font-semibold'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <SunMedium className="h-3.5 w-3.5 text-amber-400" /> Helio + Sight
-                    </button>
-                  </div>
-                </div>
-
-                {/* Aspect Chords Filter */}
-                <div className="space-y-1">
-                  <div className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
-                    Aspect Chords
-                  </div>
-                  <div className="grid grid-cols-3 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[11px]">
-                    <button
-                      id="filter-all-aspects"
-                      type="button"
-                      onClick={() => onChangeAspectFilter('ALL')}
-                      className={`rounded px-2 py-1 transition cursor-pointer ${
-                        aspectFilter === 'ALL'
-                          ? 'border border-[#C8A45D]/55 bg-[#C8A45D]/20 text-[#F3DC9F] font-semibold'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      All Chords
-                    </button>
-                    <button
-                      id="filter-hard-aspects"
-                      type="button"
-                      onClick={() => onChangeAspectFilter('HARD_ONLY')}
-                      className={`rounded px-2 py-1 transition cursor-pointer ${
-                        aspectFilter === 'HARD_ONLY'
-                          ? 'border border-rose-500/55 bg-rose-500/20 text-rose-200 font-semibold'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Hard Only
-                    </button>
-                    <button
-                      id="filter-none-aspects"
-                      type="button"
-                      onClick={() => onChangeAspectFilter('NONE')}
-                      className={`rounded px-2 py-1 transition cursor-pointer ${
-                        aspectFilter === 'NONE'
-                          ? 'border border-slate-600 bg-slate-800 text-slate-200 font-semibold'
-                          : 'border border-transparent text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      Hidden
-                    </button>
-                  </div>
-                </div>
-
-                {/* HUD Badge Density */}
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1 font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
-                    <Eye className="h-3 w-3 text-slate-400" /> HUD Badge Density
-                  </div>
-                  <div
-                    id="cycle-label-density-btn"
-                    className="grid grid-cols-3 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[11px]"
-                  >
-                    {(['FULL', 'COMPACT', 'OFF'] as LabelDensityMode[]).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => setLabelDensity(mode)}
-                        className={`rounded px-2 py-1 font-mono-tabular text-[10.5px] transition cursor-pointer ${
-                          labelDensity === mode
-                            ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
-                            : 'border border-transparent text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {mode === 'FULL' ? 'Full' : mode === 'COMPACT' ? 'Compact' : 'Off'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Retrograde Shadow Zone Arcs + Pointer Gesture Mode */}
-                <div className="space-y-1.5 border-t border-slate-800/85 pt-2.5">
-                  <button
-                    id="filter-shadow-zones"
-                    type="button"
-                    onClick={onToggleShadowZones}
-                    className="flex w-full items-center justify-between gap-2 rounded border border-slate-800/90 bg-[#070B13] px-2.5 py-1.5 text-[11px] hover:border-slate-700 transition cursor-pointer"
-                  >
-                    <span className="flex items-center gap-1.5 text-slate-200">
-                      <Sparkles className="h-3.5 w-3.5 text-rose-400" />
-                      <span>Retrograde Shadow Arcs</span>
-                    </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-bold ${
-                        showShadowZones
-                          ? 'border border-rose-500/45 bg-rose-500/20 text-rose-200'
-                          : 'border border-slate-700 bg-slate-800/80 text-slate-400'
-                      }`}
-                    >
-                      {showShadowZones ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-
-                  <button
-                    id="toggle-input-mode-btn"
-                    type="button"
-                    onClick={() =>
-                      setInputMode((m) => (m === 'TRACKPAD' ? 'MOUSE' : 'TRACKPAD'))
-                    }
-                    className="flex w-full items-center justify-between gap-2 rounded border border-slate-800/90 bg-[#070B13] px-2.5 py-1.5 text-[11px] hover:border-slate-700 transition cursor-pointer"
-                    title={
-                      inputMode === 'TRACKPAD'
-                        ? '2-finger glide = Pan/Track, Pinch = Zoom, Drag = Orbit'
-                        : 'Wheel = Zoom, Right/Shift+drag = Pan, Left-drag = Orbit'
-                    }
-                  >
-                    <span className="flex items-center gap-1.5 text-slate-200">
-                      {inputMode === 'TRACKPAD' ? (
-                        <Touchpad className="h-3.5 w-3.5 text-[#C8A45D]" />
-                      ) : (
-                        <MousePointer2 className="h-3.5 w-3.5 text-sky-400" />
+                      <span style={{ color: isVoc ? '#64748B' : b.color }}>
+                        {b.glyph}
+                      </span>
+                      {b.isRetrograde && (
+                        <span className="text-[8px] text-red-400">Rx</span>
                       )}
-                      <span>Gesture Input</span>
-                    </span>
-                    <span className="rounded border border-[#C8A45D]/40 bg-[#C8A45D]/15 px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-semibold text-[#F3DC9F]">
-                      {inputMode === 'TRACKPAD' ? 'Trackpad' : 'Mouse'}
-                    </span>
-                  </button>
-                </div>
+                      {isVoc && <span className="text-[8px] text-slate-500">voc</span>}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </div>
 
-            {/* POPOVER B: 4-Layer Influence Hierarchy Dropdown Stack (Right-anchored so it never clips off viewport edge) */}
+            {/* Row 3: Aspect Beams Key (Live-reactive to Coordinate Frame & Aspect Chord Filter) */}
+            <div
+              className={`mt-1.5 flex flex-wrap items-center gap-1 py-0.5 text-[10px] text-slate-300 transition ${
+                viewMode === 'HELIOCENTRIC' || aspectFilter === 'NONE'
+                  ? 'opacity-40'
+                  : ''
+              }`}
+            >
+              <span className="w-10 shrink-0 font-mono-tabular text-[9.5px] font-semibold uppercase tracking-wider text-[#C8A45D]">
+                Beams
+              </span>
+              <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-0.5 flex-1 min-w-0 font-mono-tabular text-[9.5px]">
+                <span className="flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-[#EF4444]" /> 90° Sq
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 180° Opp
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-[#EAB308]" /> 0° Conj
+                </span>
+                <span
+                  className={`flex items-center gap-1 transition ${
+                    aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
+                  }`}
+                >
+                  <span className="h-2 w-2 rounded-full bg-[#10B981]" /> 120° Tri
+                </span>
+                <span
+                  className={`flex items-center gap-1 transition ${
+                    aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
+                  }`}
+                >
+                  <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> 60° Sex
+                </span>
+              </div>
+            </div>
+
+            {/* INLINE DRAWER A: 4-Layer Influence Hierarchy Stack */}
             {hierarchyExpanded && (
-              <div className="absolute top-full right-0 mt-1.5 z-40 w-[336px] sm:w-[356px] max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/45 bg-[#090D16]/96 p-2.5 backdrop-blur-xl shadow-2xl">
-                <div className="mb-2 flex items-center justify-between border-b border-slate-800/85 pb-1.5 font-mono-tabular text-[9.5px]">
+              <div className="mt-2 border-t border-slate-800/85 pt-2">
+                <div className="mb-1.5 flex items-center justify-between font-mono-tabular text-[9.5px]">
                   <span className="text-slate-400">
                     Click row to solo · Check to multi-select
                   </span>
@@ -3224,6 +3077,236 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       </div>
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            {/* INLINE DRAWER B: View Selector, HUD Density & 3D Astrolabe Optics */}
+            {opticsMenuOpen && (
+              <div
+                role="region"
+                aria-label="View, HUD and 3D Astrolabe Optics"
+                className="mt-2 border-t border-slate-800/85 pt-2.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono-tabular text-[9.5px] font-bold uppercase tracking-wider text-[#F3DC9F]">
+                    View, HUD &amp; 3D Astrolabe Optics
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      id="camera-reset-btn"
+                      type="button"
+                      onClick={() =>
+                        setCameraPreset((p) => ({ mode: 'RECENTER', seq: p.seq + 1 }))
+                      }
+                      className="flex items-center gap-1 rounded border border-slate-800 bg-[#0D1320] px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-[#E3C582] hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
+                      title="Recenter Pan Target to Origin (or double-click floor)"
+                    >
+                      <RotateCcw className="h-2.5 w-2.5" /> Center Origin
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOpticsMenuOpen(false)}
+                      className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                      aria-label="Close optics drawer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2-Column Row: Camera View | Coordinate Frame */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <div className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                      Camera View
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[10.5px]">
+                      <button
+                        id="camera-perspective-btn"
+                        type="button"
+                        onClick={() => {
+                          setActiveCameraView('PERSPECTIVE');
+                          setCameraPreset((p) => ({ mode: 'PERSPECTIVE', seq: p.seq + 1 }));
+                        }}
+                        className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 transition cursor-pointer ${
+                          activeCameraView === 'PERSPECTIVE'
+                            ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Compass className="h-3 w-3 text-[#C8A45D]" /> 3D Tilt
+                      </button>
+                      <button
+                        id="camera-topdown-btn"
+                        type="button"
+                        onClick={() => {
+                          setActiveCameraView('TOPDOWN');
+                          setCameraPreset((p) => ({ mode: 'TOPDOWN', seq: p.seq + 1 }));
+                        }}
+                        className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 transition cursor-pointer ${
+                          activeCameraView === 'TOPDOWN'
+                            ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Focus className="h-3 w-3 text-[#C8A45D]" /> Top-Down
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                      Coordinate Frame
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[10.5px]">
+                      <button
+                        type="button"
+                        onClick={() => onChangeViewMode('GEOCENTRIC')}
+                        className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 transition cursor-pointer ${
+                          viewMode === 'GEOCENTRIC'
+                            ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Globe className="h-3 w-3 text-sky-400" /> Geo
+                      </button>
+                      <button
+                        id="toggle-coordinate-view"
+                        type="button"
+                        onClick={() => onChangeViewMode('HELIOCENTRIC')}
+                        className={`flex items-center justify-center gap-1 rounded px-1.5 py-1 transition cursor-pointer ${
+                          viewMode === 'HELIOCENTRIC'
+                            ? 'border border-sky-400/55 bg-sky-500/20 text-sky-200 font-semibold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <SunMedium className="h-3 w-3 text-amber-400" /> Helio
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2-Column Row: Aspect Chords | HUD Badge Density */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <div className="font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                      Aspect Chords
+                    </div>
+                    <div className="grid grid-cols-3 gap-0.5 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[10px]">
+                      <button
+                        id="filter-all-aspects"
+                        type="button"
+                        onClick={() => onChangeAspectFilter('ALL')}
+                        className={`rounded px-1.5 py-1 transition cursor-pointer ${
+                          aspectFilter === 'ALL'
+                            ? 'border border-[#C8A45D]/55 bg-[#C8A45D]/20 text-[#F3DC9F] font-semibold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        All
+                      </button>
+                      <button
+                        id="filter-hard-aspects"
+                        type="button"
+                        onClick={() => onChangeAspectFilter('HARD_ONLY')}
+                        className={`rounded px-1.5 py-1 transition cursor-pointer ${
+                          aspectFilter === 'HARD_ONLY'
+                            ? 'border border-rose-500/55 bg-rose-500/20 text-rose-200 font-semibold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Hard
+                      </button>
+                      <button
+                        id="filter-none-aspects"
+                        type="button"
+                        onClick={() => onChangeAspectFilter('NONE')}
+                        className={`rounded px-1.5 py-1 transition cursor-pointer ${
+                          aspectFilter === 'NONE'
+                            ? 'border border-slate-600 bg-slate-800 text-slate-200 font-semibold'
+                            : 'border border-transparent text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Off
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1 font-mono-tabular text-[9px] uppercase tracking-wider text-slate-400">
+                      <Eye className="h-3 w-3 text-slate-400" /> HUD Badges
+                    </div>
+                    <div
+                      id="cycle-label-density-btn"
+                      className="grid grid-cols-3 gap-0.5 rounded border border-slate-800/90 bg-[#06090F] p-0.5 text-[10px]"
+                    >
+                      {(['FULL', 'COMPACT', 'OFF'] as LabelDensityMode[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setLabelDensity(mode)}
+                          className={`rounded px-1.5 py-1 font-mono-tabular transition cursor-pointer ${
+                            labelDensity === mode
+                              ? 'border border-[#C8A45D]/55 bg-[#141C2B] text-[#F3DC9F] font-semibold'
+                              : 'border border-transparent text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {mode === 'FULL' ? 'Full' : mode === 'COMPACT' ? 'Compact' : 'Off'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2-Column Row: Shadow Arcs | Gesture Input */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <button
+                    id="filter-shadow-zones"
+                    type="button"
+                    onClick={onToggleShadowZones}
+                    className="flex items-center justify-between gap-1.5 rounded border border-slate-800/90 bg-[#070B13] px-2 py-1.5 text-[10.5px] hover:border-slate-700 transition cursor-pointer"
+                  >
+                    <span className="flex items-center gap-1.5 text-slate-200 truncate">
+                      <Sparkles className="h-3 w-3 shrink-0 text-rose-400" />
+                      <span className="truncate">Shadow Arcs</span>
+                    </span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold ${
+                        showShadowZones
+                          ? 'border border-rose-500/45 bg-rose-500/20 text-rose-200'
+                          : 'border border-slate-700 bg-slate-800/80 text-slate-400'
+                      }`}
+                    >
+                      {showShadowZones ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  <button
+                    id="toggle-input-mode-btn"
+                    type="button"
+                    onClick={() =>
+                      setInputMode((m) => (m === 'TRACKPAD' ? 'MOUSE' : 'TRACKPAD'))
+                    }
+                    className="flex items-center justify-between gap-1.5 rounded border border-slate-800/90 bg-[#070B13] px-2 py-1.5 text-[10.5px] hover:border-slate-700 transition cursor-pointer"
+                    title={
+                      inputMode === 'TRACKPAD'
+                        ? '2-finger glide = Pan/Track, Pinch = Zoom, Drag = Orbit'
+                        : 'Wheel = Zoom, Right/Shift+drag = Pan, Left-drag = Orbit'
+                    }
+                  >
+                    <span className="flex items-center gap-1.5 text-slate-200 truncate">
+                      {inputMode === 'TRACKPAD' ? (
+                        <Touchpad className="h-3 w-3 shrink-0 text-[#C8A45D]" />
+                      ) : (
+                        <MousePointer2 className="h-3 w-3 shrink-0 text-sky-400" />
+                      )}
+                      <span className="truncate">Input</span>
+                    </span>
+                    <span className="shrink-0 rounded border border-[#C8A45D]/40 bg-[#C8A45D]/15 px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-[#F3DC9F]">
+                      {inputMode === 'TRACKPAD' ? 'Trackpad' : 'Mouse'}
+                    </span>
+                  </button>
                 </div>
               </div>
             )}
@@ -3970,90 +4053,6 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           )}
         </div>
       )}
-
-      {/* Bottom-Right Unified Scene Legend: Bodies Selector Strip + Aspect Beams Key */}
-      <div className="pointer-events-none absolute bottom-3 right-3 left-3 z-20 flex justify-end">
-        <div className="pointer-events-auto max-w-full rounded-md border border-[#C8A45D]/25 bg-[#090D16]/94 px-2.5 py-1.5 backdrop-blur-md shadow-2xl space-y-1">
-          {/* Row 1: Quick Body Selector Strip Grouped from Outer (Grand) -> Inner (Daily) */}
-          <div className="flex flex-wrap items-center gap-1">
-            <span className="w-11 shrink-0 font-mono-tabular text-[9.5px] font-semibold uppercase tracking-wider text-[#C8A45D]">
-              Bodies
-            </span>
-            {[...snapshot.bodyList].reverse().map((b) => {
-              const active = selectedBody === b.id;
-              const isScaleVisible = active || activeScaleBodyIds.has(b.id);
-              const isVoc =
-                b.id === 'Moon' &&
-                snapshot.lunar.isVoidOfCourse &&
-                !snapshot.lunar.eclipse;
-              return (
-                <button
-                  key={b.id}
-                  type="button"
-                  onClick={() => onSelectBody(active ? null : b.id)}
-                  onMouseEnter={() => handleHoverBodyStart(b.id)}
-                  onMouseLeave={() => handleHoverBodyEnd(b.id)}
-                  className={`flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-tabular text-[10.5px] transition cursor-pointer ${
-                    !isScaleVisible ? 'opacity-35 hover:opacity-90 ' : ''
-                  }${
-                    active
-                      ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#F3DC9F]/70'
-                      : b.isRetrograde
-                        ? 'text-red-300 hover:bg-slate-800/80 border border-red-500/30'
-                        : isVoc
-                          ? 'text-slate-500 hover:bg-slate-800/80 border border-transparent'
-                          : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
-                  }`}
-                >
-                  <span style={{ color: isVoc ? '#64748B' : b.color }}>
-                    {b.glyph}
-                  </span>
-                  {b.isRetrograde && (
-                    <span className="text-[8.5px] text-red-400">Rx</span>
-                  )}
-                  {isVoc && <span className="text-[8px] text-slate-500">voc</span>}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Row 2: Aspect Beams Key (Live-reactive to Coordinate Frame & Aspect Chord Filter) */}
-          <div
-            className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800/80 pt-1 text-[10px] text-slate-300 transition ${
-              viewMode === 'HELIOCENTRIC' || aspectFilter === 'NONE'
-                ? 'opacity-40'
-                : ''
-            }`}
-          >
-            <span className="w-11 shrink-0 font-mono-tabular text-[9.5px] font-semibold uppercase tracking-wider text-[#C8A45D]">
-              Beams
-            </span>
-            <span className="flex items-center gap-1 font-mono-tabular">
-              <span className="h-2 w-2 rounded-full bg-[#EF4444]" /> 90° Sq
-            </span>
-            <span className="flex items-center gap-1 font-mono-tabular">
-              <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 180° Opp
-            </span>
-            <span className="flex items-center gap-1 font-mono-tabular">
-              <span className="h-2 w-2 rounded-full bg-[#EAB308]" /> 0° Conj
-            </span>
-            <span
-              className={`flex items-center gap-1 font-mono-tabular transition ${
-                aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
-              }`}
-            >
-              <span className="h-2 w-2 rounded-full bg-[#10B981]" /> 120° Tri
-            </span>
-            <span
-              className={`flex items-center gap-1 font-mono-tabular transition ${
-                aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
-              }`}
-            >
-              <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> 60° Sex
-            </span>
-          </div>
-        </div>
-      </div>
 
       {/* Three.js WebGL Viewport */}
       <Canvas
