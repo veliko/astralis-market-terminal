@@ -320,6 +320,508 @@ function createZodiacBezelTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+interface ProceduralEarthAssets {
+  colorMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+  cloudMap: THREE.CanvasTexture;
+  innerAtmosphereMat: THREE.ShaderMaterial;
+  outerAtmosphereMat: THREE.ShaderMaterial;
+  dispose: () => void;
+}
+
+function hash3i(x: number, y: number, z: number): number {
+  let h =
+    (Math.imul(x, 374761393) +
+      Math.imul(y, 668265263) +
+      Math.imul(z, 1442695041)) |
+    0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+
+function valueNoise3D(x: number, y: number, z: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const uz = fz * fz * (3 - 2 * fz);
+
+  const n000 = hash3i(ix, iy, iz);
+  const n100 = hash3i(ix + 1, iy, iz);
+  const n010 = hash3i(ix, iy + 1, iz);
+  const n110 = hash3i(ix + 1, iy + 1, iz);
+  const n001 = hash3i(ix, iy, iz + 1);
+  const n101 = hash3i(ix + 1, iy, iz + 1);
+  const n011 = hash3i(ix, iy + 1, iz + 1);
+  const n111 = hash3i(ix + 1, iy + 1, iz + 1);
+
+  const nx00 = n000 + (n100 - n000) * ux;
+  const nx10 = n010 + (n110 - n010) * ux;
+  const nx01 = n001 + (n101 - n001) * ux;
+  const nx11 = n011 + (n111 - n011) * ux;
+  const nxy0 = nx00 + (nx10 - nx00) * uy;
+  const nxy1 = nx01 + (nx11 - nx01) * uy;
+  return nxy0 + (nxy1 - nxy0) * uz;
+}
+
+function fbmSphere3D(x: number, y: number, z: number, baseFreq: number): number {
+  let sum = 0;
+  let amp = 0.52;
+  let freq = baseFreq;
+  let norm = 0;
+  for (let i = 0; i < 4; i++) {
+    sum += amp * valueNoise3D(x * freq, y * freq, z * freq);
+    norm += amp;
+    freq *= 2.09;
+    amp *= 0.5;
+  }
+  return sum / norm;
+}
+
+/**
+ * Build seamless 1024x512 equirectangular Blue Marble textures (color, bump,
+ * specular ocean roughness, glowing financial-hub city lights emissive, and
+ * swirling trade-wind clouds) plus Rayleigh-style Fresnel atmosphere shaders.
+ */
+function createProceduralEarthAssets(): ProceduralEarthAssets {
+  const W = 1024;
+  const H = 512;
+
+  const makeCanvas = () => {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    return c;
+  };
+
+  const colorCanvas = makeCanvas();
+  const bumpCanvas = makeCanvas();
+  const roughCanvas = makeCanvas();
+  const emissiveCanvas = makeCanvas();
+  const cloudCanvas = makeCanvas();
+
+  const colorCtx = colorCanvas.getContext('2d')!;
+  const bumpCtx = bumpCanvas.getContext('2d')!;
+  const roughCtx = roughCanvas.getContext('2d')!;
+  const emissiveCtx = emissiveCanvas.getContext('2d')!;
+  const cloudCtx = cloudCanvas.getContext('2d')!;
+
+  const colorImg = colorCtx.createImageData(W, H);
+  const bumpImg = bumpCtx.createImageData(W, H);
+  const roughImg = roughCtx.createImageData(W, H);
+  const emissiveImg = emissiveCtx.createImageData(W, H);
+  const cloudImg = cloudCtx.createImageData(W, H);
+
+  const cData = colorImg.data;
+  const bData = bumpImg.data;
+  const rData = roughImg.data;
+  const eData = emissiveImg.data;
+  const clData = cloudImg.data;
+
+  // Precompute spherical trig lookup tables (zero trig inside 524k pixel loop)
+  const lonDegArr = new Float32Array(W);
+  const cosLonArr = new Float32Array(W);
+  const sinLonArr = new Float32Array(W);
+  for (let px = 0; px < W; px++) {
+    const lonDeg = ((px + 0.5) / W) * 360 - 180;
+    const rad = (lonDeg * Math.PI) / 180;
+    lonDegArr[px] = lonDeg;
+    cosLonArr[px] = Math.cos(rad);
+    sinLonArr[px] = Math.sin(rad);
+  }
+
+  const latDegArr = new Float32Array(H);
+  const cosLatArr = new Float32Array(H);
+  const sinLatArr = new Float32Array(H);
+  for (let py = 0; py < H; py++) {
+    const latDeg = 90 - ((py + 0.5) / H) * 180;
+    const rad = (latDeg * Math.PI) / 180;
+    latDegArr[py] = latDeg;
+    cosLatArr[py] = Math.cos(rad);
+    sinLatArr[py] = Math.sin(rad);
+  }
+
+  // Recognizable world landmass primitives (lon, lat, rx, ry, rotRad, weight)
+  const rawBlobs: Array<[number, number, number, number, number, number]> = [
+    // North America & Greenland
+    [-107, 47, 23, 15, -0.32, 0.92],
+    [-83, 40, 16, 12, 0.28, 0.88],
+    [-148, 63, 18, 7.5, 0.12, 0.82],
+    [-98, 63, 22, 9.5, -0.08, 0.84],
+    [-99, 22, 10.5, 9, -0.55, 0.8],
+    [-85, 12, 8.5, 4.2, -0.45, 0.72],
+    [-42, 73, 16.5, 8.5, 0.22, 0.88],
+    // South America
+    [-60, -8, 17, 15.5, -0.22, 0.94],
+    [-66, -32, 8.8, 18.5, 0.12, 0.88],
+    // Europe
+    [9, 48, 17, 8.5, 0.16, 0.86],
+    [17, 63, 12.5, 7.5, 0.42, 0.82],
+    [-3, 54, 4.8, 4.8, 0.2, 0.74],
+    [24, 41, 13.5, 6.2, -0.15, 0.8],
+    // Africa & Madagascar
+    [11, 20, 25, 13.5, -0.05, 0.95],
+    [38, 6, 11.5, 11.5, 0.2, 0.86],
+    [23, -13, 13, 18.5, 0.05, 0.92],
+    [46.5, -19, 3.6, 6.8, 0.3, 0.76],
+    // Eurasia, Middle East, India, East/SE Asia & Japan
+    [68, 59, 40, 13.5, 0.05, 0.94],
+    [126, 63, 33, 11, -0.1, 0.88],
+    [46, 23, 10, 8.5, -0.35, 0.86],
+    [76, 37, 25, 12.5, 0.05, 0.92],
+    [78, 19, 9, 11.5, -0.08, 0.88],
+    [110, 34, 17.5, 13.5, 0.15, 0.92],
+    [103, 16, 7.8, 8.8, -0.2, 0.82],
+    [113, -1, 14, 5.5, -0.14, 0.73],
+    [139, 37, 4.0, 7.8, 0.45, 0.75],
+    // Australia & New Zealand
+    [134, -25, 17.5, 11.5, -0.1, 0.92],
+    [173, -41, 3.6, 5.8, 0.45, 0.74],
+  ];
+
+  const blobs = rawBlobs.map(([lon, lat, rx, ry, rot, weight]) => ({
+    lon,
+    lat,
+    invRx: 1 / rx,
+    invRy: 1 / ry,
+    cosR: Math.cos(rot),
+    sinR: Math.sin(rot),
+    boundLon: Math.max(rx, ry) * 1.45,
+    boundLat: Math.max(rx, ry) * 1.45,
+    weight,
+  }));
+
+  for (let py = 0; py < H; py++) {
+    const latDeg = latDegArr[py];
+    const absLat = Math.abs(latDeg);
+    const cLat = cosLatArr[py];
+    const sLat = sinLatArr[py];
+
+    for (let px = 0; px < W; px++) {
+      const idx = (py * W + px) * 4;
+      const lonDeg = lonDegArr[px];
+      const sx = cLat * cosLonArr[px];
+      const sy = sLat;
+      const sz = cLat * sinLonArr[px];
+
+      // 1. Evaluate base continental field
+      let baseLand = 0;
+      if (latDeg < -68) {
+        // Antarctica
+        baseLand = Math.min(1, (-68 - latDeg) / 11) * 0.92;
+      }
+      for (let b = 0; b < blobs.length; b++) {
+        const bl = blobs[b];
+        const dLat = latDeg - bl.lat;
+        if (dLat > bl.boundLat || dLat < -bl.boundLat) continue;
+        let dLon = lonDeg - bl.lon;
+        if (dLon > 180) dLon -= 360;
+        else if (dLon < -180) dLon += 360;
+        if (dLon > bl.boundLon || dLon < -bl.boundLon) continue;
+
+        const rx = (dLon * bl.cosR + dLat * bl.sinR) * bl.invRx;
+        const ry = (-dLon * bl.sinR + dLat * bl.cosR) * bl.invRy;
+        const d2 = rx * rx + ry * ry;
+        if (d2 < 1.35) {
+          const t = Math.max(0, 1 - d2 / 1.35);
+          const contrib = t * t * (3 - 2 * t) * bl.weight;
+          if (contrib > baseLand) baseLand = contrib;
+        }
+      }
+
+      // 2. Seamless 3D spherical FBM coastline & biome perturbation
+      const coastNoise = fbmSphere3D(sx + 2.4, sy - 1.1, sz + 0.7, 3.6);
+      const detailNoise = fbmSphere3D(sx - 4.2, sy + 3.3, sz - 1.9, 10.5);
+      const moistureNoise = fbmSphere3D(sx + 7.1, sy + 2.6, sz - 5.4, 4.2);
+
+      const elevation =
+        baseLand + (coastNoise - 0.5) * 0.44 + (detailNoise - 0.5) * 0.16;
+
+      let r = 0;
+      let g = 0;
+      let blCh = 0;
+      let er = 0;
+      let eg = 0;
+      let eb = 0;
+      let bumpVal = 40;
+      let roughVal = 48;
+
+      // Arctic & Antarctic polar ice caps
+      const polarIceFactor =
+        latDeg < -69
+          ? Math.min(1, (-69 - latDeg + (coastNoise - 0.5) * 6) / 7)
+          : latDeg > 76
+            ? Math.min(1, (latDeg - 76 + (coastNoise - 0.5) * 7) / 8) *
+              (elevation > 0.36 ? 0.95 : 0.55)
+            : 0;
+
+      if (elevation <= 0.44) {
+        // VIBRANT JEWEL-TONE OCEANS: Abyssal sapphire -> Rich azure -> Electric turquoise coastal shelves
+        const depthT = Math.max(0, Math.min(1, elevation / 0.44));
+        const shelfT = Math.max(0, Math.min(1, (elevation - 0.31) / 0.13));
+        const waveShimmer = (detailNoise - 0.5) * 16;
+
+        // Deep cobalt-sapphire to bright azure
+        r = 10 + depthT * 18 + shelfT * shelfT * 38 + waveShimmer * 0.4;
+        g = 62 + depthT * 74 + shelfT * shelfT * 102 + waveShimmer * 0.7;
+        blCh = 138 + depthT * 68 + shelfT * 42 + waveShimmer;
+
+        // Self-luminous ocean glow so Earth stays jewel-bright on all sides
+        er = 8 + depthT * 14 + shelfT * shelfT * 28;
+        eg = 52 + depthT * 54 + shelfT * shelfT * 78;
+        eb = 112 + depthT * 56 + shelfT * 44;
+
+        bumpVal = 36 + Math.round(shelfT * 14);
+        roughVal = 42 + Math.round((1 - shelfT) * 14); // Glossy specular water (~0.18 roughness)
+      } else {
+        // SCULPTED CONTINENTS: Coastal Emerald -> Temperate Jade -> Golden Subtropical Deserts -> Alpine Snow
+        const landH = Math.min(1, (elevation - 0.44) / 0.48);
+
+        // Subtropical arid belt (Sahara, Arabia, Outback, Southwest US) around |lat| ~ 23°
+        const subtropicalBelt = Math.exp(-Math.pow((absLat - 23) / 11.5, 2));
+        const aridity = Math.max(
+          0,
+          Math.min(1, subtropicalBelt * 0.92 + (0.52 - moistureNoise) * 0.85),
+        );
+        const boreality = Math.max(0, Math.min(1, (absLat - 48) / 22));
+
+        // Lush emerald-jade vegetation
+        const vegR = 24 + landH * 28 + boreality * 18;
+        const vegG = 148 + (1 - landH) * 28 - boreality * 34;
+        const vegB = 96 + (1 - landH) * 22 - boreality * 14;
+
+        // Warm sunlit golden-amber desert & savanna (echoes Astrolabe brass palette)
+        const desR = 214 + (detailNoise - 0.5) * 24;
+        const desG = 166 + (detailNoise - 0.5) * 22;
+        const desB = 84 + (detailNoise - 0.5) * 16;
+
+        r = vegR + (desR - vegR) * aridity;
+        g = vegG + (desG - vegG) * aridity;
+        blCh = vegB + (desB - vegB) * aridity;
+
+        // High mountain ridges & snow peaks
+        if (landH > 0.62) {
+          const mtnT = Math.min(1, (landH - 0.62) / 0.36);
+          r = r + (236 - r) * mtnT * 0.82;
+          g = g + (242 - g) * mtnT * 0.82;
+          blCh = blCh + (248 - blCh) * mtnT * 0.85;
+        }
+
+        er = r * 0.34;
+        eg = g * 0.36;
+        eb = blCh * 0.34;
+
+        bumpVal = 92 + Math.round(landH * 155 + (detailNoise - 0.5) * 24);
+        roughVal = 162 + Math.round(aridity * 28); // Matte terrain (~0.68 roughness)
+      }
+
+      if (polarIceFactor > 0.01) {
+        const p = Math.min(1, polarIceFactor);
+        r = r + (238 - r) * p;
+        g = g + (247 - g) * p;
+        blCh = blCh + (255 - blCh) * p;
+        er = er + (145 - er) * p;
+        eg = eg + (175 - eg) * p;
+        eb = eb + (205 - eb) * p;
+        roughVal = Math.round(roughVal + (115 - roughVal) * p);
+      }
+
+      // Delicate celestial 30° lat/lon astrolabe graticule micro-shimmer
+      const latMod = Math.abs(((latDeg + 90) % 30) - 15);
+      const lonMod = Math.abs(((lonDeg + 180) % 30) - 15);
+      const isEquator = absLat < 0.42;
+      const isGrid = isEquator || latMod > 14.68 || lonMod > 14.65 * (1 / Math.max(0.25, cLat));
+      if (isGrid && absLat < 78) {
+        const boost = isEquator ? 26 : 11;
+        er += boost;
+        eg += boost * 0.92;
+        eb += boost * 0.72;
+      }
+
+      cData[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      cData[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      cData[idx + 2] = Math.max(0, Math.min(255, Math.round(blCh)));
+      cData[idx + 3] = 255;
+
+      const bClamped = Math.max(0, Math.min(255, bumpVal));
+      bData[idx] = bClamped;
+      bData[idx + 1] = bClamped;
+      bData[idx + 2] = bClamped;
+      bData[idx + 3] = 255;
+
+      const rClamped = Math.max(0, Math.min(255, roughVal));
+      rData[idx] = rClamped;
+      rData[idx + 1] = rClamped;
+      rData[idx + 2] = rClamped;
+      rData[idx + 3] = 255;
+
+      eData[idx] = Math.max(0, Math.min(255, Math.round(er)));
+      eData[idx + 1] = Math.max(0, Math.min(255, Math.round(eg)));
+      eData[idx + 2] = Math.max(0, Math.min(255, Math.round(eb)));
+      eData[idx + 3] = 255;
+
+      // 3. Domain-warped swirling atmospheric cloud bands
+      const warpX = fbmSphere3D(sx * 1.6 + 5.2, sy * 2.4 - 1.8, sz * 1.6 + 3.1, 2.8);
+      const warpZ = fbmSphere3D(sx * 1.6 - 2.9, sy * 2.4 + 4.4, sz * 1.6 - 1.2, 2.8);
+      const cloudField = fbmSphere3D(
+        sx + (warpX - 0.5) * 0.52,
+        sy * 1.35,
+        sz + (warpZ - 0.5) * 0.52,
+        5.2,
+      );
+      const tradeBand = 0.06 * Math.cos((latDeg * Math.PI) / 28);
+      const cloudAlpha = Math.max(
+        0,
+        Math.min(1, (cloudField + tradeBand - 0.515) / 0.25),
+      );
+      const smoothCloud = cloudAlpha * cloudAlpha * (3 - 2 * cloudAlpha);
+      clData[idx] = 244;
+      clData[idx + 1] = 250;
+      clData[idx + 2] = 255;
+      clData[idx + 3] = Math.round(smoothCloud * 195);
+    }
+  }
+
+  colorCtx.putImageData(colorImg, 0, 0);
+  bumpCtx.putImageData(bumpImg, 0, 0);
+  roughCtx.putImageData(roughImg, 0, 0);
+  emissiveCtx.putImageData(emissiveImg, 0, 0);
+  cloudCtx.putImageData(cloudImg, 0, 0);
+
+  // Stamp glowing warm-gold pinpoints at major global financial & capital hubs
+  const globalMarketHubs: Array<[number, number, number]> = [
+    [-74.0, 40.7, 1.0], // New York
+    [-87.6, 41.9, 0.75], // Chicago
+    [-122.4, 37.8, 0.8], // San Francisco
+    [-79.4, 43.7, 0.7], // Toronto
+    [-99.1, 19.4, 0.72], // Mexico City
+    [-46.6, -23.5, 0.85], // Sao Paulo
+    [-58.4, -34.6, 0.68], // Buenos Aires
+    [-0.1, 51.5, 1.0], // London
+    [2.3, 48.9, 0.82], // Paris
+    [8.7, 50.1, 0.85], // Frankfurt
+    [8.5, 47.4, 0.78], // Zurich
+    [-3.7, 40.4, 0.7], // Madrid
+    [37.6, 55.8, 0.74], // Moscow
+    [31.2, 30.0, 0.76], // Cairo
+    [3.4, 6.5, 0.7], // Lagos
+    [28.0, -26.2, 0.72], // Johannesburg
+    [55.3, 25.2, 0.88], // Dubai
+    [72.9, 19.1, 0.86], // Mumbai
+    [103.8, 1.35, 0.95], // Singapore
+    [114.2, 22.3, 0.96], // Hong Kong
+    [121.5, 31.2, 0.95], // Shanghai
+    [116.4, 39.9, 0.84], // Beijing
+    [127.0, 37.6, 0.86], // Seoul
+    [139.7, 35.7, 1.0], // Tokyo
+    [151.2, -33.9, 0.82], // Sydney
+  ];
+
+  emissiveCtx.globalCompositeOperation = 'lighter';
+  for (const [lon, lat, weight] of globalMarketHubs) {
+    const cx = ((lon + 180) / 360) * W;
+    const cy = ((90 - lat) / 180) * H;
+    const rad = 4.5 + weight * 4.5;
+    const gGlow = emissiveCtx.createRadialGradient(cx, cy, 0.4, cx, cy, rad);
+    gGlow.addColorStop(0, `rgba(255, 244, 196, ${0.92 * weight})`);
+    gGlow.addColorStop(0.35, `rgba(245, 188, 82, ${0.55 * weight})`);
+    gGlow.addColorStop(1, 'rgba(200, 164, 93, 0)');
+    emissiveCtx.fillStyle = gGlow;
+    emissiveCtx.beginPath();
+    emissiveCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+    emissiveCtx.fill();
+  }
+  emissiveCtx.globalCompositeOperation = 'source-over';
+
+  const wrapTex = (canvas: HTMLCanvasElement, isSrgb: boolean) => {
+    const t = new THREE.CanvasTexture(canvas);
+    if (isSrgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = 8;
+    t.needsUpdate = true;
+    return t;
+  };
+
+  const colorMap = wrapTex(colorCanvas, true);
+  const bumpMap = wrapTex(bumpCanvas, false);
+  const roughnessMap = wrapTex(roughCanvas, false);
+  const emissiveMap = wrapTex(emissiveCanvas, true);
+  const cloudMap = wrapTex(cloudCanvas, true);
+
+  const vertexShader = `
+    varying vec3 vNormalView;
+    varying vec3 vViewDir;
+    void main() {
+      vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+      vNormalView = normalize(normalMatrix * normal);
+      vViewDir = normalize(-mvPos.xyz);
+      gl_Position = projectionMatrix * mvPos;
+    }
+  `;
+
+  const innerAtmosphereMat = new THREE.ShaderMaterial({
+    vertexShader,
+    fragmentShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        float ndv = clamp(dot(normalize(vNormalView), normalize(vViewDir)), 0.0, 1.0);
+        float rim = pow(1.0 - ndv, 2.45);
+        vec3 col = mix(vec3(0.14, 0.68, 0.98), vec3(0.48, 0.92, 1.0), rim);
+        gl_FragColor = vec4(col * 1.25, rim * 0.72);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    depthWrite: false,
+  });
+
+  const outerAtmosphereMat = new THREE.ShaderMaterial({
+    vertexShader,
+    fragmentShader: `
+      varying vec3 vNormalView;
+      varying vec3 vViewDir;
+      void main() {
+        float ndv = clamp(dot(-normalize(vNormalView), normalize(vViewDir)), 0.0, 1.0);
+        float halo = pow(ndv, 2.15) * smoothstep(0.0, 0.44, ndv);
+        vec3 col = mix(vec3(0.06, 0.52, 0.96), vec3(0.38, 0.88, 1.0), ndv);
+        gl_FragColor = vec4(col * 1.35, halo * 0.66);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    side: THREE.BackSide,
+    depthWrite: false,
+  });
+
+  return {
+    colorMap,
+    bumpMap,
+    roughnessMap,
+    emissiveMap,
+    cloudMap,
+    innerAtmosphereMat,
+    outerAtmosphereMat,
+    dispose: () => {
+      colorMap.dispose();
+      bumpMap.dispose();
+      roughnessMap.dispose();
+      emissiveMap.dispose();
+      cloudMap.dispose();
+      innerAtmosphereMat.dispose();
+      outerAtmosphereMat.dispose();
+    },
+  };
+}
+
 function buildArcPoints(
   startLonDeg: number,
   spanDeg: number,
@@ -697,7 +1199,12 @@ function AspectBeam3D({
             ? Math.min(1.0, 0.16 + chordDist * 0.024)
             : 0.06;
 
-    mid.y += archPeak;
+    // Smoothly vault opposition chords cleanly over the enlarged r=1.32 Centerpiece Earth
+    const originDistXZ = Math.hypot(mid.x, mid.z);
+    const centerClearance =
+      originDistXZ < 2.3 ? 3.55 * (1 - originDistXZ / 2.3) : 0;
+
+    mid.y += Math.max(archPeak, centerClearance);
     const qCurve = new THREE.QuadraticBezierCurve3(vA, mid, vB);
     const sampled = qCurve
       .getPoints(scale === 'DAILY' ? 20 : 38)
@@ -910,6 +1417,243 @@ function AspectBeam3D({
             </mesh>
           )}
         </>
+      )}
+    </group>
+  );
+}
+
+const EARTH_AXIAL_TILT_RAD = (23.44 * Math.PI) / 180;
+
+function EarthCenterpiece3D({
+  mode,
+  onClearFocus,
+}: {
+  mode: 'GEOCENTRIC' | 'HELIOCENTRIC';
+  onClearFocus?: () => void;
+}) {
+  const globeRef = useRef<THREE.Mesh>(null);
+  const cloudsRef = useRef<THREE.Mesh>(null);
+  const meridianGimbalRef = useRef<THREE.Mesh>(null);
+  const [isHovered, setIsHovered] = useState(false);
+
+  const earthAssets = useMemo(() => createProceduralEarthAssets(), []);
+
+  useEffect(() => {
+    return () => {
+      earthAssets.dispose();
+    };
+  }, [earthAssets]);
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    if (globeRef.current) {
+      globeRef.current.rotation.y = 1.15 + t * 0.085;
+    }
+    if (cloudsRef.current) {
+      cloudsRef.current.rotation.y = 1.4 + t * 0.12;
+    }
+    if (meridianGimbalRef.current) {
+      meridianGimbalRef.current.rotation.y = t * 0.035;
+    }
+  });
+
+  const isGeo = mode === 'GEOCENTRIC';
+  const globeRadius = isGeo ? 1.32 : 0.48;
+  const hoverScale = isHovered && isGeo ? 1.04 : 1.0;
+
+  return (
+    <group
+      position={[0, 0, 0]}
+      onPointerOver={
+        isGeo
+          ? (e) => {
+              e.stopPropagation();
+              setIsHovered(true);
+            }
+          : undefined
+      }
+      onPointerOut={
+        isGeo
+          ? () => {
+              setIsHovered(false);
+            }
+          : undefined
+      }
+      onClick={
+        isGeo && onClearFocus
+          ? (e) => {
+              if (e.delta <= 5) {
+                e.stopPropagation();
+                onClearFocus();
+              }
+            }
+          : undefined
+      }
+    >
+      {/* Dedicated crisp cool-daylight & ocean specular fill light for the centerpiece */}
+      {isGeo && (
+        <pointLight
+          position={[2.3, 3.4, 2.8]}
+          intensity={1.55}
+          distance={9.2}
+          decay={2}
+          color="#E0F7FF"
+        />
+      )}
+
+      {/* Ecliptic Sanctuary Plinth & Azure Floor Aura (Geocentric Origin) */}
+      {isGeo && (
+        <group position={[0, 0.008, 0]}>
+          {/* Soft turquoise-azure radial aura anchoring Earth at the center */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.95, 2.38, 96]} />
+            <meshBasicMaterial
+              color="#0EA5E9"
+              transparent
+              opacity={isHovered ? 0.22 : 0.15}
+              blending={THREE.AdditiveBlending}
+              side={THREE.DoubleSide}
+              depthWrite={false}
+            />
+          </mesh>
+          {/* Inner brushed-gold vernier ring */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[1.9, 1.955, 96]} />
+            <meshBasicMaterial
+              color="#E3C582"
+              transparent
+              opacity={0.58}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          {/* Outer sculpted brass sanctuary boundary meeting the 12 zodiac spokes */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[2.38, 2.46, 96]} />
+            <meshBasicMaterial
+              color="#C8A45D"
+              transparent
+              opacity={isHovered ? 0.92 : 0.72}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+          {/* 4 Cardinal Equinox / Solstice Brass Pips (0° Ari, 0° Can, 0° Lib, 0° Cap) */}
+          {[0, 90, 180, 270].map((deg) => {
+            const p = eclipticToWorld(deg, 2.42, 0);
+            return (
+              <mesh key={deg} position={[p[0], 0.03, p[2]]}>
+                <sphereGeometry args={[0.065, 12, 12]} />
+                <meshStandardMaterial
+                  color="#F3DC9F"
+                  emissive="#C8A45D"
+                  emissiveIntensity={0.85}
+                  metalness={0.85}
+                  roughness={0.2}
+                />
+              </mesh>
+            );
+          })}
+        </group>
+      )}
+
+      {/* Tilted 23.44° Axial Obliquity Group: Globe + Drifting Clouds + Atmosphere + Equatorial Ring */}
+      <group scale={hoverScale} rotation={[0, 0, -EARTH_AXIAL_TILT_RAD]}>
+        {/* Textured Blue Marble Globe (Vibrant Sapphire/Turquoise Oceans, Emerald/Gold Continents, City Lights) */}
+        <mesh ref={globeRef}>
+          <sphereGeometry args={[globeRadius, isGeo ? 64 : 36, isGeo ? 48 : 28]} />
+          <meshStandardMaterial
+            map={earthAssets.colorMap}
+            bumpMap={earthAssets.bumpMap}
+            bumpScale={isGeo ? 0.055 : 0.025}
+            roughnessMap={earthAssets.roughnessMap}
+            roughness={0.88}
+            metalness={0.08}
+            emissiveMap={earthAssets.emissiveMap}
+            emissive="#FFFFFF"
+            emissiveIntensity={isHovered ? 0.92 : 0.74}
+          />
+        </mesh>
+
+        {/* Translucent Drifting Trade-Wind & Cyclone Cloud Shell */}
+        <mesh ref={cloudsRef}>
+          <sphereGeometry args={[globeRadius * 1.024, isGeo ? 48 : 28, isGeo ? 36 : 20]} />
+          <meshStandardMaterial
+            map={earthAssets.cloudMap}
+            transparent
+            opacity={0.82}
+            roughness={0.55}
+            metalness={0.0}
+            emissive="#BAE6FD"
+            emissiveMap={earthAssets.cloudMap}
+            emissiveIntensity={0.28}
+            depthWrite={false}
+          />
+        </mesh>
+
+        {/* Inner Fresnel Horizon Sheen */}
+        <mesh material={earthAssets.innerAtmosphereMat}>
+          <sphereGeometry args={[globeRadius * 1.042, 48, 36]} />
+        </mesh>
+
+        {/* Outer Fresnel Cyan-Sapphire Atmospheric Corona (Catches Post-Processing Bloom) */}
+        <mesh material={earthAssets.outerAtmosphereMat}>
+          <sphereGeometry args={[globeRadius * 1.145, 48, 36]} />
+        </mesh>
+
+        {/* Sculpted Brushed-Gold Equatorial Ring */}
+        <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry
+            args={[globeRadius * 1.27, isGeo ? 0.032 : 0.016, 16, 84]}
+          />
+          <meshStandardMaterial
+            color="#F3DC9F"
+            emissive="#C8A45D"
+            emissiveIntensity={isHovered ? 0.55 : 0.35}
+            metalness={0.88}
+            roughness={0.2}
+          />
+        </mesh>
+
+        {/* Polar Axis Brass Finials (North & South Pole Pivots) */}
+        {isGeo && (
+          <>
+            <mesh position={[0, globeRadius * 1.13, 0]}>
+              <cylinderGeometry args={[0.02, 0.045, 0.28, 12]} />
+              <meshStandardMaterial
+                color="#F3DC9F"
+                emissive="#C8A45D"
+                emissiveIntensity={0.4}
+                metalness={0.9}
+                roughness={0.2}
+              />
+            </mesh>
+            <mesh position={[0, -globeRadius * 1.13, 0]}>
+              <cylinderGeometry args={[0.045, 0.02, 0.28, 12]} />
+              <meshStandardMaterial
+                color="#F3DC9F"
+                emissive="#C8A45D"
+                emissiveIntensity={0.4}
+                metalness={0.9}
+                roughness={0.2}
+              />
+            </mesh>
+          </>
+        )}
+      </group>
+
+      {/* Slowly Precessing Outer Prime-Meridian Armillary Gimbal Ring (Geocentric Only) */}
+      {isGeo && (
+        <mesh ref={meridianGimbalRef} rotation={[0.18, 0.4, 0]}>
+          <torusGeometry args={[globeRadius * 1.34, 0.017, 14, 84]} />
+          <meshStandardMaterial
+            color="#C8A45D"
+            emissive="#8B6C35"
+            emissiveIntensity={0.28}
+            metalness={0.86}
+            roughness={0.26}
+            transparent
+            opacity={0.78}
+          />
+        </mesh>
       )}
     </group>
   );
@@ -1319,14 +2063,14 @@ function AstrolabeScene({
     ];
   }, [snapshot.bodyList, viewMode]);
 
-  const { nodalAxisPoints, nodalAxisHitSegments } = useMemo(() => {
+  const { nodalAxisNorthRay, nodalAxisSouthRay, nodalAxisHitSegments } = useMemo(() => {
     const pN = layout.bodyPositions.NorthNode.pos;
     const pS = layout.bodyPositions.SouthNode.pos;
     const vN = new THREE.Vector3(...pN);
     const vS = new THREE.Vector3(...pS);
     const spans: Array<[number, number]> = [
-      [0.09, 0.41],
-      [0.59, 0.91],
+      [0.09, 0.415],
+      [0.585, 0.91],
     ];
     const segs: Array<{
       pos: [number, number, number];
@@ -1345,8 +2089,11 @@ function AstrolabeScene({
         scale: [0.28, len, 0.28],
       });
     }
+    const innerN = vN.clone().lerp(vS, 0.421);
+    const innerS = vN.clone().lerp(vS, 0.579);
     return {
-      nodalAxisPoints: [pN, pS] as [number, number, number][],
+      nodalAxisNorthRay: [pN, [innerN.x, innerN.y, innerN.z]] as [number, number, number][],
+      nodalAxisSouthRay: [[innerS.x, innerS.y, innerS.z], pS] as [number, number, number][],
       nodalAxisHitSegments: segs,
     };
   }, [layout.bodyPositions]);
@@ -1466,7 +2213,11 @@ function AstrolabeScene({
       {/* Radial 30° Sign Spokes */}
       <group>
         {ZODIAC_SIGNS.map((s) => {
-          const inner = eclipticToWorld(s.startDeg, 2.2, 0);
+          const inner = eclipticToWorld(
+            s.startDeg,
+            viewMode === 'GEOCENTRIC' ? 2.46 : 2.2,
+            0,
+          );
           const outer = eclipticToWorld(s.startDeg, BEZEL_INNER, 0);
           return (
             <Line
@@ -1573,9 +2324,25 @@ function AstrolabeScene({
           selectedBody === 'NorthNode' ||
           selectedBody === 'SouthNode') && (
         <group>
-          {/* Nodal Axis Spine (North Node <-> South Node) + Hover Colliders */}
+          {/* Nodal Axis Spine (North Node <-> Earth Sanctuary Plinth <-> South Node) + Hover Colliders */}
           <Line
-            points={nodalAxisPoints}
+            points={nodalAxisNorthRay}
+            color={isNodalAxisHovered ? '#FFF3D6' : '#E3C582'}
+            lineWidth={isNodalAxisHovered ? 3.2 : 1.6}
+            dashed={!isNodalAxisHovered}
+            dashSize={0.5}
+            gapSize={0.3}
+            transparent
+            opacity={
+              isNodalAxisHovered
+                ? 0.96
+                : selectedBody && selectedBody !== 'NorthNode' && selectedBody !== 'SouthNode'
+                  ? 0.15
+                  : 0.52
+            }
+          />
+          <Line
+            points={nodalAxisSouthRay}
             color={isNodalAxisHovered ? '#FFF3D6' : '#E3C582'}
             lineWidth={isNodalAxisHovered ? 3.2 : 1.6}
             dashed={!isNodalAxisHovered}
@@ -1730,44 +2497,18 @@ function AstrolabeScene({
           );
         })}
 
-      {/* Center Origin: Geocentric Earth vs Heliocentric Earth + Sightlines */}
+      {/* Center Origin: Geocentric Vibrant Textured Earth Centerpiece vs Heliocentric Earth + Sightlines */}
       {viewMode === 'GEOCENTRIC' ? (
-        <group position={[0, 0, 0]}>
-          <mesh>
-            <sphereGeometry args={[0.78, 32, 32]} />
-            <meshStandardMaterial
-              color="#1E3A5F"
-              emissive="#0F2942"
-              emissiveIntensity={0.45}
-              metalness={0.45}
-              roughness={0.45}
-            />
-          </mesh>
-          <mesh rotation={[0.41, 0, 0]}>
-            <torusGeometry args={[1.08, 0.03, 12, 64]} />
-            <meshStandardMaterial color="#C8A45D" metalness={0.85} roughness={0.25} />
-          </mesh>
-          <mesh rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[1.28, 1.34, 64]} />
-            <meshBasicMaterial
-              color="#C8A45D"
-              transparent
-              opacity={0.4}
-              side={THREE.DoubleSide}
-            />
-          </mesh>
-        </group>
+        <EarthCenterpiece3D
+          mode="GEOCENTRIC"
+          onClearFocus={() => {
+            if (selectedBody) onSelectBody(null);
+          }}
+        />
       ) : (
         <group>
           <group position={layout.earthHelioPos}>
-            <mesh>
-              <sphereGeometry args={[0.34, 24, 24]} />
-              <meshStandardMaterial
-                color="#38BDF8"
-                emissive="#0284C7"
-                emissiveIntensity={0.65}
-              />
-            </mesh>
+            <EarthCenterpiece3D mode="HELIOCENTRIC" />
           </group>
 
           {layout.helioSightlines.map((sl) => (
