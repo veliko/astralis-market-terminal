@@ -958,8 +958,8 @@ function applyCameraHorizontalCenterShift(
   if (!(camera instanceof THREE.PerspectiveCamera)) return;
   const w = Math.max(1, width);
   const h = Math.max(1, height);
-  // Nudge projection center slightly upward (+44px) so the astrolabe sits centered above the bottom command dock
-  const bottomDockOffsetY = h >= 560 ? 44 : 22;
+  // Balance vertical projection center between top-center ribbon (~38px) and bottom-center temporal bar (~76px)
+  const bottomDockOffsetY = h >= 560 ? 22 : 12;
   camera.setViewOffset(w, h, -drawerOverlapPx * 0.5, bottomDockOffsetY, w, h);
 }
 
@@ -3213,6 +3213,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
 
   const hudDomRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const viewportRef = useRef<HTMLElement | null>(null);
+  const topRibbonRef = useRef<HTMLDivElement | null>(null);
   const bottomDockRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const pointerPosRef = useRef<{ x: number; y: number }>({ x: 260, y: 180 });
@@ -3276,11 +3277,10 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   useEffect(() => {
     if (!opticsMenuOpen && !hierarchyExpanded && !temporalExpanded) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (
-        bottomDockRef.current &&
-        e.target instanceof Node &&
-        !bottomDockRef.current.contains(e.target)
-      ) {
+      if (!(e.target instanceof Node)) return;
+      const inTop = topRibbonRef.current?.contains(e.target) ?? false;
+      const inBottom = bottomDockRef.current?.contains(e.target) ?? false;
+      if (!inTop && !inBottom) {
         setOpticsMenuOpen(false);
         setHierarchyExpanded(false);
         setTemporalExpanded(false);
@@ -3773,9 +3773,9 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         hoveredTarget && !isDragging ? 'cursor-pointer' : ''
       }`}
     >
-      {/* TOP-RIGHT PINNED INSPECTOR (Only shown when a body is clicked, keeping the upper sky 100% open by default) */}
+      {/* TOP-RIGHT PINNED INSPECTOR (Positioned cleanly below the Top-Center Scene Ribbon when a body is clicked) */}
       {(focusedDetail || viewMode === 'HELIOCENTRIC') && (
-        <div className="pointer-events-none absolute top-3 right-3 z-20 flex flex-col items-end gap-2 max-w-[calc(100vw-24px)]">
+        <div className="pointer-events-none absolute top-14 right-3 z-20 flex flex-col items-end gap-2 max-w-[calc(100vw-24px)]">
           {viewMode === 'HELIOCENTRIC' && (
             <div className="pointer-events-auto flex items-center gap-2 rounded-md border border-sky-500/40 bg-[#08111E]/92 px-2.5 py-1 text-[10.5px] text-sky-200 backdrop-blur-md shadow-xl">
               <SunMedium className="h-3 w-3 shrink-0 text-amber-400" />
@@ -3793,7 +3793,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           )}
 
           {focusedDetail && (
-            <aside className="pointer-events-auto relative z-20 w-80 max-w-[calc(100vw-24px)] max-h-[calc(100vh-180px)] overflow-y-auto rounded-lg border border-[#C8A45D]/55 bg-[#0B0F17]/96 p-3.5 backdrop-blur-md shadow-2xl animate-panel-tab-enter">
+            <aside className="pointer-events-auto relative z-20 w-80 max-w-[calc(100vw-24px)] max-h-[calc(100vh-210px)] overflow-y-auto rounded-lg border border-[#C8A45D]/55 bg-[#0B0F17]/96 p-3.5 backdrop-blur-md shadow-2xl animate-panel-tab-enter">
               <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -3938,112 +3938,213 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         </div>
       )}
 
-      {/* UNIFIED BOTTOM-CENTER ASTROLABE COMMAND DOCK
-          Centers precisely across the visible astrolabe pane & glides smoothly in lockstep when the side panel toggles */}
+      {/* TOP-CENTER ASTROLABE SCENE RIBBON (Bodies · Beams · Hierarchy · Optics)
+          Centers across the visible astrolabe pane & glides smoothly in lockstep when the side panel toggles */}
       <div
-        className={`pointer-events-none absolute bottom-3 right-3 z-20 flex flex-col items-center justify-end left-3 lg:transition-[left] lg:duration-[380ms] lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`pointer-events-none absolute top-3 right-3 z-30 flex flex-col items-center justify-start left-3 lg:transition-[left] lg:duration-[380ms] lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isSidebarCollapsed
             ? 'lg:left-3'
             : 'lg:left-[calc(min(33.3333vw,800px)-3.5rem+0.75rem)]'
         }`}
       >
         <div
-          ref={bottomDockRef}
-          aria-label="Unified Astrolabe Temporal and Scene Command Bar"
+          ref={topRibbonRef}
+          aria-label="Astrolabe Bodies, Beams, Hierarchy, and Optics Ribbon"
           className="pointer-events-auto relative w-full max-w-[1040px]"
         >
-          {/* UPWARD POPOVER 1: Precision UTC Datetime Picker & 8-Button Tactical Stepper */}
-          {temporalExpanded && (
-            <div
-              role="region"
-              aria-label="Precision UTC Date Picker and Tactical Stepper"
-              className="absolute bottom-full left-0 mb-2.5 z-30 w-[390px] sm:w-[470px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] animate-panel-tab-enter"
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
-                  <CalendarClock className="h-3.5 w-3.5 text-[#C8A45D]" />
-                  Precision UTC Epoch &amp; Tactical Stepper
-                </span>
-                <div className="flex items-center gap-2">
-                  <div
-                    title={snapshot.lunar.phaseName}
-                    className="flex items-center gap-1 rounded border border-slate-800 bg-[#06090F] px-2 py-0.5 font-mono-tabular text-[9.5px] text-slate-300"
-                  >
-                    <Moon className="h-3 w-3 text-[#C8A45D]" />
-                    <span>{snapshot.lunar.phaseName}</span>
-                    <span className="font-semibold text-[#F3DC9F]">
-                      {snapshot.lunar.illuminationPct.toFixed(0)}%
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setTemporalExpanded(false)}
-                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
-                    aria-label="Close precision UTC drawer"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <label
-                htmlFor="utc-datetime-picker"
-                className="flex w-full items-center justify-between gap-2 rounded border border-[#C8A45D]/35 bg-[#06090F] px-2.5 py-1.5 font-mono-tabular text-[11px] text-[#E6ECF5]"
-              >
-                <span className="text-[10px] text-slate-400 shrink-0">
-                  Direct UTC Jump (±5Y)
-                </span>
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <input
-                    id="utc-datetime-picker"
-                    type="datetime-local"
-                    value={toUtcDatetimeLocalValue(currentDate)}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      const parsed = new Date(`${e.target.value}:00Z`);
-                      if (!Number.isNaN(parsed.getTime())) {
-                        onJumpToDate(parsed);
-                      }
-                    }}
-                    className="bg-transparent text-[11.5px] font-semibold text-[#F3DC9F] focus:outline-none min-w-0"
-                  />
-                  <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[9px] font-semibold text-slate-300">
-                    UTC
-                  </span>
-                </div>
-              </label>
-
-              <div className="mt-2 grid grid-cols-8 gap-1 font-mono-tabular text-[10px]">
-                {[
-                  { id: 'step-m1m', label: '-1M', ms: -30 * MS_PER_DAY },
-                  { id: 'step-m1w', label: '-1W', ms: -7 * MS_PER_DAY },
-                  { id: 'step-m1d', label: '-1D', ms: -1 * MS_PER_DAY },
-                  { id: 'step-m1h', label: '-1H', ms: -1 * MS_PER_HOUR },
-                  { id: 'step-p1h', label: '+1H', ms: 1 * MS_PER_HOUR },
-                  { id: 'step-p1d', label: '+1D', ms: 1 * MS_PER_DAY },
-                  { id: 'step-p1w', label: '+1W', ms: 7 * MS_PER_DAY },
-                  { id: 'step-p1m', label: '+1M', ms: 30 * MS_PER_DAY },
-                ].map((btn) => (
-                  <button
-                    key={btn.id}
-                    id={btn.id}
-                    type="button"
-                    onClick={() => stepByMs(btn.ms)}
-                    className="rounded border border-slate-800 bg-[#0D1320] py-1.5 text-center font-medium text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] transition cursor-pointer"
-                  >
-                    {btn.label}
-                  </button>
-                ))}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-xl border border-[#C8A45D]/40 bg-gradient-to-b from-[#111827]/95 via-[#0A0E18]/95 to-[#070A12]/95 px-3.5 py-1.5 backdrop-blur-xl shadow-[0_14px_38px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(243,220,159,0.18)]">
+            {/* Quick Body Selector Strip (Outer Grand -> Inner Daily) */}
+            <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto">
+              <span className="shrink-0 font-mono-tabular text-[9px] font-semibold uppercase tracking-wider text-[#C8A45D]">
+                Bodies
+              </span>
+              <div className="flex items-center gap-0.5">
+                {[...snapshot.bodyList].reverse().map((b) => {
+                  const active = selectedBody === b.id;
+                  const isScaleVisible = active || activeScaleBodyIds.has(b.id);
+                  const isVoc =
+                    b.id === 'Moon' &&
+                    snapshot.lunar.isVoidOfCourse &&
+                    !snapshot.lunar.eclipse;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => onSelectBody(active ? null : b.id)}
+                      onMouseEnter={() => handleHoverBodyStart(b.id)}
+                      onMouseLeave={() => handleHoverBodyEnd(b.id)}
+                      title={`${b.name} (${b.formattedCompact})`}
+                      className={`flex h-6 items-center gap-0.5 rounded px-1.5 font-mono-tabular text-[10.5px] transition cursor-pointer ${
+                        !isScaleVisible ? 'opacity-35 hover:opacity-90 ' : ''
+                      }${
+                        active
+                          ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#F3DC9F]/70'
+                          : b.isRetrograde
+                            ? 'text-red-300 hover:bg-slate-800/80 border border-red-500/30'
+                            : isVoc
+                              ? 'text-slate-500 hover:bg-slate-800/80 border border-transparent'
+                              : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
+                      }`}
+                    >
+                      <span style={{ color: isVoc ? '#64748B' : b.color }}>
+                        {b.glyph}
+                      </span>
+                      {b.isRetrograde && (
+                        <span className="text-[8px] text-red-400">Rx</span>
+                      )}
+                      {isVoc && <span className="text-[8px] text-slate-500">voc</span>}
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          )}
 
-          {/* UPWARD POPOVER 2: 4-Layer Influence Hierarchy Stack */}
+            <div className="hidden xl:block h-3.5 w-[1px] bg-slate-800" />
+
+            {/* Aspect Beams Key */}
+            <div
+              className={`hidden md:flex items-center gap-2 font-mono-tabular text-[9.5px] text-slate-300 transition ${
+                viewMode === 'HELIOCENTRIC' || aspectFilter === 'NONE'
+                  ? 'opacity-40'
+                  : ''
+              }`}
+            >
+              <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-[#C8A45D]">
+                Beams
+              </span>
+              <div className="flex items-center gap-2.5">
+                <span className="flex items-center gap-1 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-[#EF4444]" /> 90° Sq
+                </span>
+                <span className="flex items-center gap-1 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 180° Opp
+                </span>
+                <span className="flex items-center gap-1 whitespace-nowrap">
+                  <span className="h-2 w-2 rounded-full bg-[#EAB308]" /> 0° Conj
+                </span>
+                <span
+                  className={`flex items-center gap-1 whitespace-nowrap transition ${
+                    aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
+                  }`}
+                >
+                  <span className="h-2 w-2 rounded-full bg-[#10B981]" /> 120° Tri
+                </span>
+                <span
+                  className={`flex items-center gap-1 whitespace-nowrap transition ${
+                    aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
+                  }`}
+                >
+                  <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> 60° Sex
+                </span>
+              </div>
+            </div>
+
+            <div className="hidden lg:block h-3.5 w-[1px] bg-slate-800" />
+
+            {/* Right Scene Controls: Influence Hierarchy + Optics Popover Triggers */}
+            <div className="flex items-center gap-1.5 ml-auto lg:ml-0">
+              <button
+                id="influence-hierarchy-dropdown-btn"
+                type="button"
+                onClick={() => {
+                  setHierarchyExpanded((open) => {
+                    const next = !open;
+                    if (next) {
+                      setOpticsMenuOpen(false);
+                      setTemporalExpanded(false);
+                    }
+                    return next;
+                  });
+                }}
+                aria-expanded={hierarchyExpanded}
+                title="Toggle Influence Hierarchy Layers"
+                className={`flex h-6 items-center gap-1.5 rounded border px-2 font-mono-tabular text-[9.5px] font-semibold transition cursor-pointer ${
+                  hierarchyExpanded
+                    ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F]'
+                    : !allScalesActive
+                      ? 'border-[#C8A45D]/55 bg-[#C8A45D]/15 text-[#F3DC9F]'
+                      : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
+                }`}
+              >
+                <Layers className="h-3 w-3 shrink-0 text-[#C8A45D]" />
+                <span>Hierarchy</span>
+                <span
+                  className={`rounded px-1 py-[0.5px] text-[8.5px] ${
+                    !allScalesActive
+                      ? 'bg-[#C8A45D]/25 text-[#FFF3D6]'
+                      : 'bg-[#070A12] text-slate-400'
+                  }`}
+                >
+                  {!allScalesActive
+                    ? (['GRAND', 'CYCLICAL', 'SWING', 'DAILY'] as InfluenceScale[])
+                        .filter((s) => activeScales[s])
+                        .map((s) => s.slice(0, 3))
+                        .join('+')
+                    : 'All 4'}
+                </span>
+                {hierarchyExpanded ? (
+                  <ChevronUp className="h-3 w-3 text-[#F3DC9F]" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 text-slate-400" />
+                )}
+              </button>
+
+              {!allScalesActive && (
+                <button
+                  type="button"
+                  onClick={resetAllScales}
+                  className="flex h-6 items-center rounded border border-[#C8A45D]/60 bg-[#C8A45D]/20 px-1.5 font-mono-tabular text-[9px] font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#C8A45D]/35 transition cursor-pointer"
+                  title="Reset to all 4 timeframe layers"
+                >
+                  Reset
+                </button>
+              )}
+
+              <button
+                id="astrolabe-optics-dropdown-btn"
+                type="button"
+                onClick={() => {
+                  setOpticsMenuOpen((open) => {
+                    const next = !open;
+                    if (next) {
+                      setHierarchyExpanded(false);
+                      setTemporalExpanded(false);
+                    }
+                    return next;
+                  });
+                }}
+                aria-expanded={opticsMenuOpen}
+                aria-label="3D Astrolabe Optics, Camera View & HUD Settings"
+                title="View, HUD & 3D Astrolabe Optics"
+                className={`relative flex h-6 items-center gap-1.5 rounded border px-2 font-mono-tabular text-[9.5px] font-semibold transition cursor-pointer ${
+                  opticsMenuOpen
+                    ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F]'
+                    : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
+                }`}
+              >
+                <SlidersHorizontal className="h-3 w-3 text-[#C8A45D]" />
+                <span>Optics</span>
+                <span className="rounded bg-[#070A12] px-1 py-[0.5px] text-[8.5px] text-slate-400">
+                  {viewMode === 'GEOCENTRIC' ? 'Geo' : 'Helio'}
+                </span>
+                {opticsMenuOpen ? (
+                  <ChevronUp className="h-3 w-3 text-[#F3DC9F]" />
+                ) : (
+                  <ChevronDown className="h-3 w-3 text-slate-400" />
+                )}
+                {hasCustomOptics && (
+                  <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-[#07090E]" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* DOWNWARD POPOVER 1: 4-Layer Influence Hierarchy Stack */}
           {hierarchyExpanded && (
             <div
               role="region"
               aria-label="Influence Hierarchy Layers"
-              className="absolute bottom-full right-0 mb-2.5 z-30 w-[390px] sm:w-[440px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] animate-panel-tab-enter"
+              className="absolute top-full right-0 mt-2 z-40 w-[390px] sm:w-[440px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_16px_44px_rgba(0,0,0,0.88)] animate-panel-tab-enter"
             >
               <div className="mb-2 flex items-center justify-between font-mono-tabular text-[9.5px]">
                 <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
@@ -4124,7 +4225,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       checkActiveClass:
                         'border-amber-400 bg-amber-500/25 text-amber-200',
                       readout: hierarchySummary.topSwing
-                        ? `${snapshot.bodies[hierarchySummary.topSwing.bodyA].glyph} ${hierarchySummary.topSwing.symbol} ${snapshot.bodies[hierarchySummary.topSwing.bodyB].glyph} (${hierarchySummary.topSwing.orb.toFixed(2)}°)`
+                        ? `${snapshot.bodies[hierarchySummary.topSwing.bodyA].glyph} ${snapshot.bodies[hierarchySummary.topSwing.bodyB].glyph ? `${ hierarchySummary.topSwing.symbol} ${snapshot.bodies[hierarchySummary.topSwing.bodyB].glyph}` : ''} (${hierarchySummary.topSwing.orb.toFixed(2)}°)`
                         : `♂ ${snapshot.bodies.Mars.formattedCompact} · ♀ ${snapshot.bodies.Venus.signShort}`,
                     },
                     {
@@ -4203,12 +4304,12 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             </div>
           )}
 
-          {/* UPWARD POPOVER 3: View Selector, HUD Density & 3D Astrolabe Optics */}
+          {/* DOWNWARD POPOVER 2: View Selector, HUD Density & 3D Astrolabe Optics */}
           {opticsMenuOpen && (
             <div
               role="region"
               aria-label="View, HUD and 3D Astrolabe Optics"
-              className="absolute bottom-full right-0 mb-2.5 z-30 w-[370px] sm:w-[415px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] space-y-2.5 animate-panel-tab-enter"
+              className="absolute top-full right-0 mt-2 z-40 w-[370px] sm:w-[415px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_16px_44px_rgba(0,0,0,0.88)] space-y-2.5 animate-panel-tab-enter"
             >
               <div className="flex items-center justify-between">
                 <span className="font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
@@ -4432,13 +4533,112 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
               </div>
             </div>
           )}
+        </div>
+      </div>
 
-          {/* MAIN UNIFIED COMMAND BAR SURFACE */}
+      {/* BOTTOM-CENTER TEMPORAL CONTROLS BAR
+          Centers precisely across the visible astrolabe pane & glides smoothly in lockstep when the side panel toggles */}
+      <div
+        className={`pointer-events-none absolute bottom-3 right-3 z-20 flex flex-col items-center justify-end left-3 lg:transition-[left] lg:duration-[380ms] lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isSidebarCollapsed
+            ? 'lg:left-3'
+            : 'lg:left-[calc(min(33.3333vw,800px)-3.5rem+0.75rem)]'
+        }`}
+      >
+        <div
+          ref={bottomDockRef}
+          aria-label="Astrolabe Temporal Transport and Scrubber Bar"
+          className="pointer-events-auto relative w-full max-w-[1040px]"
+        >
+          {/* UPWARD POPOVER: Precision UTC Datetime Picker & 8-Button Tactical Stepper */}
+          {temporalExpanded && (
+            <div
+              role="region"
+              aria-label="Precision UTC Date Picker and Tactical Stepper"
+              className="absolute bottom-full left-0 mb-2.5 z-30 w-[390px] sm:w-[470px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] animate-panel-tab-enter"
+            >
+              <div className="mb-2 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
+                  <CalendarClock className="h-3.5 w-3.5 text-[#C8A45D]" />
+                  Precision UTC Epoch &amp; Tactical Stepper
+                </span>
+                <div className="flex items-center gap-2">
+                  <div
+                    title={snapshot.lunar.phaseName}
+                    className="flex items-center gap-1 rounded border border-slate-800 bg-[#06090F] px-2 py-0.5 font-mono-tabular text-[9.5px] text-slate-300"
+                  >
+                    <Moon className="h-3 w-3 text-[#C8A45D]" />
+                    <span>{snapshot.lunar.phaseName}</span>
+                    <span className="font-semibold text-[#F3DC9F]">
+                      {snapshot.lunar.illuminationPct.toFixed(0)}%
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTemporalExpanded(false)}
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    aria-label="Close precision UTC drawer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <label
+                htmlFor="utc-datetime-picker"
+                className="flex w-full items-center justify-between gap-2 rounded border border-[#C8A45D]/35 bg-[#06090F] px-2.5 py-1.5 font-mono-tabular text-[11px] text-[#E6ECF5]"
+              >
+                <span className="text-[10px] text-slate-400 shrink-0">
+                  Direct UTC Jump (±5Y)
+                </span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <input
+                    id="utc-datetime-picker"
+                    type="datetime-local"
+                    value={toUtcDatetimeLocalValue(currentDate)}
+                    onChange={(e) => {
+                      if (!e.target.value) return;
+                      const parsed = new Date(`${e.target.value}:00Z`);
+                      if (!Number.isNaN(parsed.getTime())) {
+                        onJumpToDate(parsed);
+                      }
+                    }}
+                    className="bg-transparent text-[11.5px] font-semibold text-[#F3DC9F] focus:outline-none min-w-0"
+                  />
+                  <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[9px] font-semibold text-slate-300">
+                    UTC
+                  </span>
+                </div>
+              </label>
+
+              <div className="mt-2 grid grid-cols-8 gap-1 font-mono-tabular text-[10px]">
+                {[
+                  { id: 'step-m1m', label: '-1M', ms: -30 * MS_PER_DAY },
+                  { id: 'step-m1w', label: '-1W', ms: -7 * MS_PER_DAY },
+                  { id: 'step-m1d', label: '-1D', ms: -1 * MS_PER_DAY },
+                  { id: 'step-m1h', label: '-1H', ms: -1 * MS_PER_HOUR },
+                  { id: 'step-p1h', label: '+1H', ms: 1 * MS_PER_HOUR },
+                  { id: 'step-p1d', label: '+1D', ms: 1 * MS_PER_DAY },
+                  { id: 'step-p1w', label: '+1W', ms: 7 * MS_PER_DAY },
+                  { id: 'step-p1m', label: '+1M', ms: 30 * MS_PER_DAY },
+                ].map((btn) => (
+                  <button
+                    key={btn.id}
+                    id={btn.id}
+                    type="button"
+                    onClick={() => stepByMs(btn.ms)}
+                    className="rounded border border-slate-800 bg-[#0D1320] py-1.5 text-center font-medium text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] transition cursor-pointer"
+                  >
+                    {btn.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* MAIN TEMPORAL COMMAND BAR SURFACE */}
           <div className="rounded-xl border border-[#C8A45D]/45 bg-gradient-to-b from-[#111827]/96 via-[#0A0E18]/96 to-[#070A12]/96 backdrop-blur-xl shadow-[0_20px_56px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(243,220,159,0.2)]">
-            {/* =================================================================
-                UPPER HERO DECK: PROMINENT TEMPORAL TRANSPORT & FULL-WIDTH ±5Y SCRUBBER
-                ================================================================= */}
-            <div className="px-3.5 pt-2.5 pb-2">
+            <div className="px-3.5 pt-2.5 pb-2.5">
               {/* Row 1: Hero Active UTC Epoch Readout (Left) + Pro Transport Deck (Right) */}
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 {/* Hero Active Astrolabe Date & Precision Picker Trigger */}
@@ -4675,196 +4875,6 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 <span className="shrink-0 pt-0.5 font-mono-tabular text-[9.5px] font-semibold text-slate-400">
                   {new Date(maxMs).getUTCFullYear()}
                 </span>
-              </div>
-            </div>
-
-            {/* =================================================================
-                LOWER INTEGRATED DECK: BODIES · BEAMS · HIERARCHY · OPTICS RIBBON
-                ================================================================= */}
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-b-xl border-t border-[#C8A45D]/20 bg-[#05080F]/80 px-3.5 py-1.5">
-              {/* Quick Body Selector Strip (Outer Grand -> Inner Daily) */}
-              <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto">
-                <span className="shrink-0 font-mono-tabular text-[9px] font-semibold uppercase tracking-wider text-[#C8A45D]">
-                  Bodies
-                </span>
-                <div className="flex items-center gap-0.5">
-                  {[...snapshot.bodyList].reverse().map((b) => {
-                    const active = selectedBody === b.id;
-                    const isScaleVisible = active || activeScaleBodyIds.has(b.id);
-                    const isVoc =
-                      b.id === 'Moon' &&
-                      snapshot.lunar.isVoidOfCourse &&
-                      !snapshot.lunar.eclipse;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => onSelectBody(active ? null : b.id)}
-                        onMouseEnter={() => handleHoverBodyStart(b.id)}
-                        onMouseLeave={() => handleHoverBodyEnd(b.id)}
-                        title={`${b.name} (${b.formattedCompact})`}
-                        className={`flex h-6 items-center gap-0.5 rounded px-1.5 font-mono-tabular text-[10.5px] transition cursor-pointer ${
-                          !isScaleVisible ? 'opacity-35 hover:opacity-90 ' : ''
-                        }${
-                          active
-                            ? 'bg-[#C8A45D]/25 text-[#F3DC9F] border border-[#F3DC9F]/70'
-                            : b.isRetrograde
-                              ? 'text-red-300 hover:bg-slate-800/80 border border-red-500/30'
-                              : isVoc
-                                ? 'text-slate-500 hover:bg-slate-800/80 border border-transparent'
-                                : 'text-slate-300 hover:bg-slate-800/80 border border-transparent'
-                        }`}
-                      >
-                        <span style={{ color: isVoc ? '#64748B' : b.color }}>
-                          {b.glyph}
-                        </span>
-                        {b.isRetrograde && (
-                          <span className="text-[8px] text-red-400">Rx</span>
-                        )}
-                        {isVoc && <span className="text-[8px] text-slate-500">voc</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="hidden xl:block h-3.5 w-[1px] bg-slate-800" />
-
-              {/* Aspect Beams Key */}
-              <div
-                className={`hidden md:flex items-center gap-2 font-mono-tabular text-[9.5px] text-slate-300 transition ${
-                  viewMode === 'HELIOCENTRIC' || aspectFilter === 'NONE'
-                    ? 'opacity-40'
-                    : ''
-                }`}
-              >
-                <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-[#C8A45D]">
-                  Beams
-                </span>
-                <div className="flex items-center gap-2.5">
-                  <span className="flex items-center gap-1 whitespace-nowrap">
-                    <span className="h-2 w-2 rounded-full bg-[#EF4444]" /> 90° Sq
-                  </span>
-                  <span className="flex items-center gap-1 whitespace-nowrap">
-                    <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 180° Opp
-                  </span>
-                  <span className="flex items-center gap-1 whitespace-nowrap">
-                    <span className="h-2 w-2 rounded-full bg-[#EAB308]" /> 0° Conj
-                  </span>
-                  <span
-                    className={`flex items-center gap-1 whitespace-nowrap transition ${
-                      aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
-                    }`}
-                  >
-                    <span className="h-2 w-2 rounded-full bg-[#10B981]" /> 120° Tri
-                  </span>
-                  <span
-                    className={`flex items-center gap-1 whitespace-nowrap transition ${
-                      aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
-                    }`}
-                  >
-                    <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> 60° Sex
-                  </span>
-                </div>
-              </div>
-
-              <div className="hidden lg:block h-3.5 w-[1px] bg-slate-800" />
-
-              {/* Right Scene Controls: Influence Hierarchy + Optics Popover Triggers */}
-              <div className="flex items-center gap-1.5 ml-auto lg:ml-0">
-                <button
-                  id="influence-hierarchy-dropdown-btn"
-                  type="button"
-                  onClick={() => {
-                    setHierarchyExpanded((open) => {
-                      const next = !open;
-                      if (next) {
-                        setOpticsMenuOpen(false);
-                        setTemporalExpanded(false);
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-expanded={hierarchyExpanded}
-                  title="Toggle Influence Hierarchy Layers"
-                  className={`flex h-6 items-center gap-1.5 rounded border px-2 font-mono-tabular text-[9.5px] font-semibold transition cursor-pointer ${
-                    hierarchyExpanded
-                      ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F]'
-                      : !allScalesActive
-                        ? 'border-[#C8A45D]/55 bg-[#C8A45D]/15 text-[#F3DC9F]'
-                        : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
-                  }`}
-                >
-                  <Layers className="h-3 w-3 shrink-0 text-[#C8A45D]" />
-                  <span>Hierarchy</span>
-                  <span
-                    className={`rounded px-1 py-[0.5px] text-[8.5px] ${
-                      !allScalesActive
-                        ? 'bg-[#C8A45D]/25 text-[#FFF3D6]'
-                        : 'bg-[#070A12] text-slate-400'
-                    }`}
-                  >
-                    {!allScalesActive
-                      ? (['GRAND', 'CYCLICAL', 'SWING', 'DAILY'] as InfluenceScale[])
-                          .filter((s) => activeScales[s])
-                          .map((s) => s.slice(0, 3))
-                          .join('+')
-                      : 'All 4'}
-                  </span>
-                  {hierarchyExpanded ? (
-                    <ChevronDown className="h-3 w-3 text-[#F3DC9F]" />
-                  ) : (
-                    <ChevronUp className="h-3 w-3 text-slate-400" />
-                  )}
-                </button>
-
-                {!allScalesActive && (
-                  <button
-                    type="button"
-                    onClick={resetAllScales}
-                    className="flex h-6 items-center rounded border border-[#C8A45D]/60 bg-[#C8A45D]/20 px-1.5 font-mono-tabular text-[9px] font-semibold text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#C8A45D]/35 transition cursor-pointer"
-                    title="Reset to all 4 timeframe layers"
-                  >
-                    Reset
-                  </button>
-                )}
-
-                <button
-                  id="astrolabe-optics-dropdown-btn"
-                  type="button"
-                  onClick={() => {
-                    setOpticsMenuOpen((open) => {
-                      const next = !open;
-                      if (next) {
-                        setHierarchyExpanded(false);
-                        setTemporalExpanded(false);
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-expanded={opticsMenuOpen}
-                  aria-label="3D Astrolabe Optics, Camera View & HUD Settings"
-                  title="View, HUD & 3D Astrolabe Optics"
-                  className={`relative flex h-6 items-center gap-1.5 rounded border px-2 font-mono-tabular text-[9.5px] font-semibold transition cursor-pointer ${
-                    opticsMenuOpen
-                      ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F]'
-                      : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
-                  }`}
-                >
-                  <SlidersHorizontal className="h-3 w-3 text-[#C8A45D]" />
-                  <span>Optics</span>
-                  <span className="rounded bg-[#070A12] px-1 py-[0.5px] text-[8.5px] text-slate-400">
-                    {viewMode === 'GEOCENTRIC' ? 'Geo' : 'Helio'}
-                  </span>
-                  {opticsMenuOpen ? (
-                    <ChevronDown className="h-3 w-3 text-[#F3DC9F]" />
-                  ) : (
-                    <ChevronUp className="h-3 w-3 text-slate-400" />
-                  )}
-                  {hasCustomOptics && (
-                    <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-[#07090E]" />
-                  )}
-                </button>
               </div>
             </div>
           </div>
