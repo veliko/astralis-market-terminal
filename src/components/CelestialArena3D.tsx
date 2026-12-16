@@ -958,8 +958,8 @@ function applyCameraHorizontalCenterShift(
   if (!(camera instanceof THREE.PerspectiveCamera)) return;
   const w = Math.max(1, width);
   const h = Math.max(1, height);
-  // Balance vertical projection center between flush top strip (~30px) and bottom controls bar (~76px)
-  const bottomDockOffsetY = h >= 560 ? 28 : 14;
+  // Balance vertical projection center between flush top bezel (~31px) and flush bottom controls bar (~75px)
+  const bottomDockOffsetY = h >= 560 ? 22 : 12;
   camera.setViewOffset(w, h, -drawerOverlapPx * 0.5, bottomDockOffsetY, w, h);
 }
 
@@ -4039,10 +4039,10 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         </div>
       </div>
 
-      {/* BOTTOM-CENTER TEMPORAL & SCENE CONTROLS BAR
-          Temporal controls on the left, separated by a vertical brass divider from stacked Hierarchy & Optics buttons on the right */}
+      {/* FLUSH BOTTOM-CENTER TEMPORAL & SCENE CONTROLS BAR
+          Sits flush with the bottom viewport edge (bottom-0, zero gap) and strictly locked to 2 rows */}
       <div
-        className={`pointer-events-none absolute bottom-3 right-3 z-20 flex flex-col items-center justify-end left-3 lg:transition-[left] lg:duration-[380ms] lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`pointer-events-none absolute bottom-0 right-3 z-20 flex flex-col items-center justify-end left-3 lg:transition-[left] lg:duration-[380ms] lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isSidebarCollapsed
             ? 'lg:left-3'
             : 'lg:left-[calc(min(33.3333vw,800px)-3.5rem+0.75rem)]'
@@ -4051,21 +4051,24 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         <div
           ref={bottomDockRef}
           aria-label="Astrolabe Temporal Transport, Hierarchy, and Optics Bar"
-          className="pointer-events-auto relative w-full max-w-[1090px]"
+          className="pointer-events-auto relative w-full max-w-[1160px]"
         >
           {/* UPWARD POPOVER 1: Precision UTC Datetime Picker & 8-Button Tactical Stepper */}
           {temporalExpanded && (
             <div
               role="region"
               aria-label="Precision UTC Date Picker and Tactical Stepper"
-              className="absolute bottom-full left-0 mb-2.5 z-30 w-[390px] sm:w-[470px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] animate-panel-tab-enter"
+              className="absolute bottom-full left-0 mb-2 z-30 w-[390px] sm:w-[485px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] animate-panel-tab-enter"
             >
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
                   <CalendarClock className="h-3.5 w-3.5 text-[#C8A45D]" />
-                  Precision UTC Epoch &amp; Tactical Stepper
+                  Precision UTC Epoch &amp; Stepper
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="hidden sm:inline rounded border border-slate-800 bg-[#06090F] px-1.5 py-0.5 font-mono-tabular text-[9px] text-slate-400">
+                    JD {snapshot.julianDay.toFixed(2)}
+                  </span>
                   <div
                     title={snapshot.lunar.phaseName}
                     className="flex items-center gap-1 rounded border border-slate-800 bg-[#06090F] px-2 py-0.5 font-mono-tabular text-[9.5px] text-slate-300"
@@ -4144,7 +4147,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             <div
               role="region"
               aria-label="Influence Hierarchy Layers"
-              className="absolute bottom-full right-0 mb-2.5 z-30 w-[390px] sm:w-[440px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] animate-panel-tab-enter"
+              className="absolute bottom-full right-0 mb-2 z-30 w-[390px] sm:w-[440px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] animate-panel-tab-enter"
             >
               <div className="mb-2 flex items-center justify-between font-mono-tabular text-[9.5px]">
                 <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
@@ -4309,7 +4312,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             <div
               role="region"
               aria-label="View, HUD and 3D Astrolabe Optics"
-              className="absolute bottom-full right-0 mb-2.5 z-30 w-[370px] sm:w-[415px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] space-y-2.5 animate-panel-tab-enter"
+              className="absolute bottom-full right-0 mb-2 z-30 w-[370px] sm:w-[415px] max-w-full rounded-lg border border-[#C8A45D]/55 bg-[#090D16]/97 p-3 backdrop-blur-xl shadow-[0_-12px_40px_rgba(0,0,0,0.85)] space-y-2.5 animate-panel-tab-enter"
             >
               <div className="flex items-center justify-between">
                 <span className="font-mono-tabular text-[10px] font-bold uppercase tracking-wider text-[#F3DC9F]">
@@ -4534,13 +4537,13 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             </div>
           )}
 
-          {/* MAIN TEMPORAL & SCENE CONTROLS BAR SURFACE */}
-          <div className="flex flex-col sm:flex-row sm:items-stretch rounded-xl border border-[#C8A45D]/45 bg-gradient-to-b from-[#111827]/96 via-[#0A0E18]/96 to-[#070A12]/96 backdrop-blur-xl shadow-[0_20px_56px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(243,220,159,0.2)]">
-            <div className="flex-1 min-w-0 px-3.5 pt-2.5 pb-2.5">
-              {/* Row 1: Hero Active UTC Epoch Readout (Left) + Pro Transport Deck (Right) */}
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          {/* MAIN FLUSH TEMPORAL & SCENE CONTROLS BEZEL (bottom-0, top-only border/rounding, strictly 2 lines) */}
+          <div className="flex flex-col sm:flex-row sm:items-stretch rounded-t-xl border-x border-t border-[#C8A45D]/45 bg-gradient-to-b from-[#111827]/96 via-[#0A0E18]/96 to-[#070A12]/97 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.86),inset_0_1px_0_rgba(243,220,159,0.2)]">
+            <div className="flex-1 min-w-0 px-3 sm:px-3.5 py-1.5">
+              {/* Row 1 (strictly single-line h-7): Active UTC Epoch Readout (Left) + Pro Transport Deck (Right) */}
+              <div className="flex items-center justify-between gap-2 flex-nowrap overflow-x-auto py-1 -my-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {/* Hero Active Astrolabe Date & Precision Picker Trigger */}
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     id="toggle-temporal-expand-btn"
                     type="button"
@@ -4556,14 +4559,14 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     }}
                     aria-expanded={temporalExpanded}
                     title="Open Precision UTC Date Picker & Tactical Step Grid"
-                    className={`group flex items-center gap-2 rounded-md border px-2.5 py-1 text-left transition cursor-pointer ${
+                    className={`group flex h-7 items-center gap-1.5 rounded-md border px-2 text-left transition cursor-pointer ${
                       temporalExpanded
-                        ? 'border-[#F3DC9F]/80 bg-[#151E30] shadow-[0_0_14px_rgba(227,197,130,0.2)]'
+                        ? 'border-[#F3DC9F]/80 bg-[#151E30] shadow-[0_0_12px_rgba(227,197,130,0.2)]'
                         : 'border-[#C8A45D]/40 bg-[#0D1322]/90 hover:border-[#F3DC9F]/70 hover:bg-[#131B2E]'
                     }`}
                   >
-                    <Clock className="h-4 w-4 shrink-0 text-[#E3C582]" />
-                    <span className="font-mono-tabular text-[13px] sm:text-[14.5px] font-bold tracking-wide text-[#FFF3D6] whitespace-nowrap">
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-[#E3C582]" />
+                    <span className="font-mono-tabular text-[12.5px] xl:text-[13.5px] leading-none font-bold tracking-wide text-[#FFF3D6] whitespace-nowrap">
                       {snapshot.date.toISOString().replace('T', ' ').slice(0, 16)} UTC
                     </span>
                     {temporalExpanded ? (
@@ -4579,7 +4582,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                         ? 'Live Real-Time Epoch'
                         : `${deltaDaysFromNow > 0 ? '+' : ''}${deltaDaysFromNow.toFixed(1)} days vs Now`
                     }
-                    className={`shrink-0 rounded border px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-bold tracking-wide ${
+                    className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono-tabular text-[9.5px] leading-none font-bold tracking-wide ${
                       Math.abs(deltaDaysFromNow) < 0.05
                         ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
                         : 'border-[#C8A45D]/45 bg-[#C8A45D]/15 text-[#F3DC9F]'
@@ -4588,28 +4591,34 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     {formatCompactOffset(deltaDaysFromNow)}
                   </span>
 
-                  <span className="hidden md:inline font-mono-tabular text-[10px] text-slate-400 whitespace-nowrap">
+                  <span
+                    className={`${
+                      isSidebarCollapsed
+                        ? 'hidden xl:inline'
+                        : 'hidden min-[1660px]:inline'
+                    } font-mono-tabular text-[10px] leading-none text-slate-400 whitespace-nowrap`}
+                  >
                     JD {snapshot.julianDay.toFixed(2)}
                   </span>
                 </div>
 
-                {/* Tactile Pro Transport Controls */}
-                <div className="flex flex-wrap items-center gap-1.5">
+                {/* Tactile Pro Transport Controls (non-wrapping) */}
+                <div className="flex items-center gap-1 xl:gap-1.5 shrink-0 flex-nowrap">
                   <button
                     id="timeline-play-toggle"
                     type="button"
                     onClick={onTogglePlay}
                     title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
-                    className={`flex h-7 items-center gap-1.5 rounded-md px-3 font-mono-tabular text-[11px] font-bold tracking-wider transition cursor-pointer ${
+                    className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 font-mono-tabular text-[10.5px] font-bold tracking-wider whitespace-nowrap transition cursor-pointer ${
                       isPlaying
-                        ? 'border border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_16px_rgba(227,197,130,0.35)]'
+                        ? 'border border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_12px_rgba(227,197,130,0.35)]'
                         : 'border border-[#C8A45D]/65 bg-gradient-to-b from-[#1B2436] to-[#111827] text-[#F3DC9F] hover:border-[#F3DC9F] shadow-[0_2px_10px_rgba(0,0,0,0.45)]'
                     }`}
                   >
                     {isPlaying ? (
-                      <Pause className="h-3.5 w-3.5" />
+                      <Pause className="h-3.5 w-3.5 shrink-0" />
                     ) : (
-                      <Play className="h-3.5 w-3.5 fill-[#F3DC9F]/25" />
+                      <Play className="h-3.5 w-3.5 shrink-0 fill-[#F3DC9F]/25" />
                     )}
                     <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
                   </button>
@@ -4619,7 +4628,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     type="button"
                     onClick={onToggleReverse}
                     title="Toggle Forward / Reverse Time-Lapse"
-                    className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
+                    className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold whitespace-nowrap transition cursor-pointer ${
                       playbackReverse
                         ? 'border-rose-500/65 bg-rose-500/20 text-rose-200'
                         : 'border-slate-700/85 bg-[#0E1422] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
@@ -4627,17 +4636,31 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                   >
                     {playbackReverse ? (
                       <>
-                        <Rewind className="h-3 w-3" /> REV
+                        <Rewind className="h-3 w-3 shrink-0" />
+                        <span
+                          className={
+                            isSidebarCollapsed ? 'inline' : 'hidden min-[1380px]:inline'
+                          }
+                        >
+                          REV
+                        </span>
                       </>
                     ) : (
                       <>
-                        <FastForward className="h-3 w-3" /> FWD
+                        <FastForward className="h-3 w-3 shrink-0" />
+                        <span
+                          className={
+                            isSidebarCollapsed ? 'inline' : 'hidden min-[1380px]:inline'
+                          }
+                        >
+                          FWD
+                        </span>
                       </>
                     )}
                   </button>
 
                   <div
-                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#06090F] p-0.5 font-mono-tabular text-[10px]"
+                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#06090F] p-0.5 font-mono-tabular text-[10px] whitespace-nowrap"
                     role="group"
                     aria-label="Playback speed selector"
                   >
@@ -4648,7 +4671,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                         type="button"
                         onClick={() => onChangeSpeed(spd)}
                         title={`${playbackReverse ? '-' : '+'}${spd} days/sec`}
-                        className={`rounded px-2 py-0.5 transition cursor-pointer ${
+                        className={`rounded px-1.5 xl:px-2 py-0.5 transition cursor-pointer ${
                           playbackSpeed === spd
                             ? 'bg-[#C8A45D]/30 text-[#F3DC9F] font-bold shadow-[inset_0_0_0_1px_rgba(227,197,130,0.35)]'
                             : 'text-slate-400 hover:text-slate-200'
@@ -4659,14 +4682,18 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     ))}
                   </div>
 
-                  <div className="hidden sm:block h-4 w-[1px] bg-slate-800 mx-0.5" />
+                  <div className="hidden md:block h-4 w-[1px] bg-slate-800 mx-0.5 shrink-0" />
 
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 shrink-0 flex-nowrap">
                     <button
                       type="button"
                       onClick={() => stepByMs(-7 * MS_PER_DAY)}
                       title="Step Back 7 Days"
-                      className="hidden sm:flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] transition cursor-pointer"
+                      className={`${
+                        isSidebarCollapsed
+                          ? 'hidden md:flex'
+                          : 'hidden min-[1500px]:flex'
+                      } h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer`}
                     >
                       -7D
                     </button>
@@ -4674,7 +4701,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       type="button"
                       onClick={() => stepByMs(-MS_PER_DAY)}
                       title="Step Back 1 Day"
-                      className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] transition cursor-pointer"
+                      className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 xl:px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
                     >
                       -1D
                     </button>
@@ -4682,7 +4709,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       type="button"
                       onClick={() => stepByMs(MS_PER_DAY)}
                       title="Step Forward 1 Day"
-                      className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] transition cursor-pointer"
+                      className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 xl:px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
                     >
                       +1D
                     </button>
@@ -4690,7 +4717,11 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       type="button"
                       onClick={() => stepByMs(7 * MS_PER_DAY)}
                       title="Step Forward 7 Days"
-                      className="hidden sm:flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] transition cursor-pointer"
+                      className={`${
+                        isSidebarCollapsed
+                          ? 'hidden md:flex'
+                          : 'hidden min-[1500px]:flex'
+                      } h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer`}
                     >
                       +7D
                     </button>
@@ -4701,20 +4732,26 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     type="button"
                     onClick={() => onJumpToDate(new Date(referenceNow.getTime()))}
                     title="Reset to Live Current UTC Epoch"
-                    className={`flex h-7 items-center gap-1 rounded-md border px-2.5 font-mono-tabular text-[10px] font-bold transition cursor-pointer ${
+                    className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-bold whitespace-nowrap transition cursor-pointer ${
                       Math.abs(deltaDaysFromNow) < 0.05
                         ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
                         : 'border-[#C8A45D]/50 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F]'
                     }`}
                   >
-                    <RotateCcw className="h-3 w-3" />
-                    <span>NOW</span>
+                    <RotateCcw className="h-3 w-3 shrink-0" />
+                    <span
+                      className={
+                        isSidebarCollapsed ? 'inline' : 'hidden min-[1380px]:inline'
+                      }
+                    >
+                      NOW
+                    </span>
                   </button>
                 </div>
               </div>
 
-              {/* Row 2: Full-Width Continuous ±5Y (10-Year) Horological Timeline Scrubber + Year Ticks + Interactive Bookmark Pins */}
-              <div className="mt-2 flex items-start gap-2.5">
+              {/* Row 2 (h-7): Full-Width Continuous ±5Y (10-Year) Horological Timeline Scrubber + Year Ticks + Bookmark Pins */}
+              <div className="mt-1.5 flex h-7 items-start gap-2.5">
                 <span className="shrink-0 pt-0.5 font-mono-tabular text-[9.5px] font-semibold text-slate-400">
                   {new Date(minMs).getUTCFullYear()}
                 </span>
@@ -4733,7 +4770,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                   />
 
                   {/* Permanent Horological Year Ticks, Quarterly Minor Ticks & Clickable Macro Bookmark Diamonds */}
-                  <div className=" absolute inset-x-0 top-3.5 h-3.5">
+                  <div className="absolute inset-x-0 top-3.5 h-3.5">
                     {monthMinorTicks.map((pct, idx) => (
                       <span
                         key={idx}
@@ -4779,15 +4816,15 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             {/* Vertical Separator between Temporal Controls and Stacked Hierarchy / Optics Controls */}
             <div
               aria-hidden="true"
-              className="hidden sm:block w-[1px] self-stretch bg-gradient-to-b from-[#C8A45D]/10 via-[#C8A45D]/35 to-[#C8A45D]/10 my-2"
+              className="hidden sm:block w-[1px] self-stretch bg-gradient-to-b from-[#C8A45D]/10 via-[#C8A45D]/35 to-[#C8A45D]/10 my-1.5"
             />
             <div
               aria-hidden="true"
               className="sm:hidden h-[1px] w-full bg-[#C8A45D]/20"
             />
 
-            {/* Stacked Scene Controls Column: Hierarchy on top of Optics */}
-            <div className="flex sm:flex-col justify-between gap-2 px-3 py-2.5 shrink-0 sm:w-[166px]">
+            {/* Stacked Scene Controls Column: Hierarchy on top of Optics (exact h-7 + gap-1.5 + h-7 = 2-row match) */}
+            <div className="flex sm:flex-col justify-between gap-1.5 px-2.5 py-1.5 shrink-0 sm:w-[158px]">
               <button
                 id="influence-hierarchy-dropdown-btn"
                 type="button"
@@ -4803,7 +4840,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 }}
                 aria-expanded={hierarchyExpanded}
                 title="Toggle Influence Hierarchy Layers"
-                className={`flex h-7 flex-1 sm:flex-none sm:w-full items-center justify-between gap-1.5 rounded-md border px-2.5 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
+                className={`flex h-7 flex-1 sm:flex-none sm:w-full items-center justify-between gap-1.5 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
                   hierarchyExpanded
                     ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.18)]'
                     : !allScalesActive
@@ -4858,7 +4895,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 aria-expanded={opticsMenuOpen}
                 aria-label="3D Astrolabe Optics, Camera View & HUD Settings"
                 title="View, HUD & 3D Astrolabe Optics"
-                className={`relative flex h-7 flex-1 sm:flex-none sm:w-full items-center justify-between gap-1.5 rounded-md border px-2.5 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
+                className={`relative flex h-7 flex-1 sm:flex-none sm:w-full items-center justify-between gap-1.5 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
                   opticsMenuOpen
                     ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.18)]'
                     : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
