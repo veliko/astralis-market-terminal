@@ -2465,10 +2465,67 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     >
       {/* Top Overlay: Left [Slim Expandable Temporal Transport] | Right [HUD/Optics Icon Dropdown + Influence Hierarchy Dropdown + Planet Inspector] */}
       <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2">
-        {/* TOP-LEFT CORNER: Slim 2-Row Expandable Temporal Transport */}
-        <div className="pointer-events-auto w-[332px] sm:w-[396px] max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/35 bg-[#090D16]/94 px-2.5 py-2 backdrop-blur-md shadow-2xl">
-          {/* Row 1: Compact Transport Action Row */}
-          <div className="flex items-center justify-between gap-1">
+        {/* TOP-LEFT CORNER: Temporal Transport with Folded Live UTC & Julian Day Epoch Header */}
+        <div className="pointer-events-auto w-[344px] sm:w-[404px] max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/35 bg-[#090D16]/94 px-2.5 py-2 backdrop-blur-md shadow-2xl">
+          {/* Row 1: Prominent Active Astrolabe Date (UTC), Offset Status & Julian Day */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setTemporalExpanded((v) => !v)}
+                title="Click to jump to a specific UTC date & time"
+                className="flex items-center gap-1.5 min-w-0 text-left hover:opacity-90 transition cursor-pointer"
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]" />
+                <span className="font-mono-tabular text-[11.5px] sm:text-xs font-bold tracking-wide text-[#F3DC9F] whitespace-nowrap">
+                  {snapshot.date.toISOString().replace('T', ' ').slice(0, 16)} UTC
+                </span>
+              </button>
+
+              <span
+                title={
+                  Math.abs(deltaDaysFromNow) < 0.05
+                    ? 'Live Real-Time Epoch'
+                    : `${deltaDaysFromNow > 0 ? '+' : ''}${deltaDaysFromNow.toFixed(1)} days vs Now`
+                }
+                className={`shrink-0 rounded border px-1.5 py-[0.5px] font-mono-tabular text-[9px] font-semibold ${
+                  Math.abs(deltaDaysFromNow) < 0.05
+                    ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300'
+                    : 'border-[#C8A45D]/40 bg-[#C8A45D]/15 text-[#F3DC9F]'
+                }`}
+              >
+                {formatCompactOffset(deltaDaysFromNow)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="font-mono-tabular text-[10px] text-slate-400">
+                JD {snapshot.julianDay.toFixed(2)}
+              </span>
+
+              <button
+                id="toggle-temporal-expand-btn"
+                type="button"
+                onClick={() => setTemporalExpanded((v) => !v)}
+                aria-expanded={temporalExpanded}
+                title={
+                  temporalExpanded
+                    ? 'Collapse precision UTC picker & step grid'
+                    : 'Expand precision UTC date picker & tactical step grid'
+                }
+                className="flex h-5 w-5 items-center justify-center rounded border border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
+              >
+                {temporalExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Row 2: Compact Transport Action Row */}
+          <div className="mt-1.5 flex items-center justify-between gap-1 border-t border-slate-800/80 pt-1.5">
             <div className="flex items-center gap-1">
               <button
                 id="timeline-play-toggle"
@@ -2540,7 +2597,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 type="button"
                 onClick={() => stepByMs(-MS_PER_DAY)}
                 title="Step Back 1 Day"
-                className="hidden sm:flex h-6 items-center rounded border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[9.5px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
+                className="flex h-6 items-center rounded border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[9.5px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
               >
                 -1D
               </button>
@@ -2548,7 +2605,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 type="button"
                 onClick={() => stepByMs(MS_PER_DAY)}
                 title="Step Forward 1 Day"
-                className="hidden sm:flex h-6 items-center rounded border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[9.5px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
+                className="flex h-6 items-center rounded border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[9.5px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
               >
                 +1D
               </button>
@@ -2567,43 +2624,13 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 <RotateCcw className="h-2.5 w-2.5" />
                 <span>NOW</span>
               </button>
-
-              <button
-                id="toggle-temporal-expand-btn"
-                type="button"
-                onClick={() => setTemporalExpanded((v) => !v)}
-                aria-expanded={temporalExpanded}
-                title={
-                  temporalExpanded
-                    ? 'Collapse to slim 2-row temporal bar'
-                    : 'Expand precision UTC date picker & tactical step grid'
-                }
-                className="flex h-6 w-6 items-center justify-center rounded border border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] cursor-pointer"
-              >
-                {temporalExpanded ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-              </button>
             </div>
           </div>
 
-          {/* Row 2: Slim Continuous ±5Y Scrubber with Bookmark Diamond Pins */}
+          {/* Row 3: Slim Continuous ±5Y Scrubber with Bookmark Diamond Pins */}
           <div className="mt-1.5 flex items-center gap-2">
-            <span
-              title={
-                Math.abs(deltaDaysFromNow) < 0.05
-                  ? 'Live Real-Time Epoch'
-                  : `${deltaDaysFromNow > 0 ? '+' : ''}${deltaDaysFromNow.toFixed(1)} days vs Now`
-              }
-              className={`w-11 shrink-0 text-left font-mono-tabular text-[9.5px] font-semibold ${
-                Math.abs(deltaDaysFromNow) < 0.05
-                  ? 'text-emerald-300'
-                  : 'text-[#F3DC9F]'
-              }`}
-            >
-              {formatCompactOffset(deltaDaysFromNow)}
+            <span className="shrink-0 font-mono-tabular text-[9px] text-slate-500">
+              {new Date(minMs).getUTCFullYear()}
             </span>
 
             <div className={`relative flex-1 ${temporalExpanded ? 'pt-1 pb-4' : 'py-1'}`}>
@@ -2659,7 +2686,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             </div>
 
             <span className="shrink-0 font-mono-tabular text-[9px] text-slate-500">
-              ±5Y
+              {new Date(maxMs).getUTCFullYear()}
             </span>
           </div>
 
@@ -2673,7 +2700,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 >
                   <span className="flex items-center gap-1.5 text-slate-400 shrink-0">
                     <CalendarClock className="h-3.5 w-3.5 text-[#C8A45D]" />
-                    <span className="text-[10px]">Epoch</span>
+                    <span className="text-[10px]">Jump</span>
                   </span>
                   <div className="flex items-center gap-1.5 min-w-0">
                     <input
@@ -3944,45 +3971,14 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         </div>
       )}
 
-      {/* Bottom Legend: Beam Geometry + Trackpad Gesture Hint + Quick Body Strip */}
-      <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-end justify-between gap-2">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-3 py-1.5 text-[10px] text-slate-300 backdrop-blur-md">
-          <span className="font-semibold uppercase tracking-wider text-[#C8A45D]">
-            Beams:
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#EF4444]" /> 90° Sq
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 180° Opp
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#EAB308]" /> 0° Conj
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#10B981]" /> 120° Tri
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> 60° Sex
-          </span>
-        </div>
-
-        {/* Bottom-Right Stack: Live UTC & Julian Day Epoch Readout Above Planet Tiles */}
-        <div className="flex flex-col items-stretch gap-1.5">
-          <div className="pointer-events-auto flex items-center justify-between gap-3 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-2.5 py-1 font-mono-tabular backdrop-blur-md">
-            <div className="flex items-center gap-1.5 text-[10.5px] text-[#F3DC9F]">
-              <Clock className="h-3 w-3 text-[#C8A45D]" />
-              <span>
-                {snapshot.date.toISOString().replace('T', ' ').slice(0, 16)} UTC
-              </span>
-            </div>
-            <span className="text-[10px] text-slate-400">
-              JD {snapshot.julianDay.toFixed(2)}
+      {/* Bottom-Right Unified Scene Legend: Bodies Selector Strip + Aspect Beams Key */}
+      <div className="pointer-events-none absolute bottom-3 right-3 left-3 z-20 flex justify-end">
+        <div className="pointer-events-auto max-w-full rounded-md border border-[#C8A45D]/25 bg-[#090D16]/94 px-2.5 py-1.5 backdrop-blur-md shadow-2xl space-y-1">
+          {/* Row 1: Quick Body Selector Strip Grouped from Outer (Grand) -> Inner (Daily) */}
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="w-11 shrink-0 font-mono-tabular text-[9.5px] font-semibold uppercase tracking-wider text-[#C8A45D]">
+              Bodies
             </span>
-          </div>
-
-          {/* Quick Body Selector Strip Grouped from Outer (Grand) -> Inner (Daily) */}
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded border border-slate-800/90 bg-[#0B0F17]/92 px-2 py-1 backdrop-blur-md">
             {[...snapshot.bodyList].reverse().map((b) => {
               const active = selectedBody === b.id;
               const isScaleVisible = active || activeScaleBodyIds.has(b.id);
@@ -4019,6 +4015,42 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 </button>
               );
             })}
+          </div>
+
+          {/* Row 2: Aspect Beams Key (Live-reactive to Coordinate Frame & Aspect Chord Filter) */}
+          <div
+            className={`flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-800/80 pt-1 text-[10px] text-slate-300 transition ${
+              viewMode === 'HELIOCENTRIC' || aspectFilter === 'NONE'
+                ? 'opacity-40'
+                : ''
+            }`}
+          >
+            <span className="w-11 shrink-0 font-mono-tabular text-[9.5px] font-semibold uppercase tracking-wider text-[#C8A45D]">
+              Beams
+            </span>
+            <span className="flex items-center gap-1 font-mono-tabular">
+              <span className="h-2 w-2 rounded-full bg-[#EF4444]" /> 90° Sq
+            </span>
+            <span className="flex items-center gap-1 font-mono-tabular">
+              <span className="h-2 w-2 rounded-full bg-[#F59E0B]" /> 180° Opp
+            </span>
+            <span className="flex items-center gap-1 font-mono-tabular">
+              <span className="h-2 w-2 rounded-full bg-[#EAB308]" /> 0° Conj
+            </span>
+            <span
+              className={`flex items-center gap-1 font-mono-tabular transition ${
+                aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full bg-[#10B981]" /> 120° Tri
+            </span>
+            <span
+              className={`flex items-center gap-1 font-mono-tabular transition ${
+                aspectFilter === 'HARD_ONLY' ? 'opacity-35' : ''
+              }`}
+            >
+              <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> 60° Sex
+            </span>
           </div>
         </div>
       </div>
