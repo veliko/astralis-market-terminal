@@ -39,6 +39,8 @@ export interface ProceduralSunAssets {
 export interface DeepSpaceStarfieldAssets {
   deepStarsGeometry: THREE.BufferGeometry;
   deepStarsMaterial: THREE.ShaderMaterial;
+  volumetricNebulaGeometry: THREE.BufferGeometry;
+  volumetricNebulaMaterial: THREE.ShaderMaterial;
   foregroundStarsGeometry: THREE.BufferGeometry;
   foregroundStarsMaterial: THREE.ShaderMaterial;
   cosmicDustGeometry: THREE.BufferGeometry;
@@ -1270,14 +1272,72 @@ function kelvinToStarRgb(tempK: number): [number, number, number] {
   return [r, g, b];
 }
 
+const VN_NOISE_GLSL = `
+  const mat2 VN_OCT_ROT = mat2(0.80, 0.60, -0.60, 0.80);
+
+  float vnHash2(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float vnNoise2(vec2 x) {
+    vec2 i = floor(x);
+    vec2 f = fract(x);
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float a = vnHash2(i);
+    float b = vnHash2(i + vec2(1.0, 0.0));
+    float c = vnHash2(i + vec2(0.0, 1.0));
+    float d = vnHash2(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float vnFbm3(vec2 p, vec2 drift) {
+    float s = 0.0;
+    float a = 0.54;
+    for (int i = 0; i < 3; i++) {
+      s += a * vnNoise2(p + drift * float(i + 1));
+      p = VN_OCT_ROT * p * 2.06;
+      a *= 0.5;
+    }
+    return s / 0.945;
+  }
+
+  float vnFbm4(vec2 p, vec2 drift) {
+    float s = 0.0;
+    float a = 0.53;
+    for (int i = 0; i < 4; i++) {
+      s += a * vnNoise2(p + drift * float(i + 1));
+      p = VN_OCT_ROT * p * 2.05;
+      a *= 0.5;
+    }
+    return s / 0.99375;
+  }
+
+  float vnRidged3(vec2 p, vec2 drift) {
+    float sum = 0.0;
+    float amp = 0.56;
+    float weight = 1.0;
+    for (int i = 0; i < 3; i++) {
+      float n = 1.0 - abs(vnNoise2(p - drift * float(i + 1)) * 2.0 - 1.0);
+      n = n * n * weight;
+      weight = clamp(n * 1.65, 0.0, 1.0);
+      sum += n * amp;
+      p = VN_OCT_ROT * p * 2.12;
+      amp *= 0.5;
+    }
+    return clamp(sum, 0.0, 1.0);
+  }
+`;
+
 /**
- * 3-Layer High-Frame-Rate 3D Dimensional Starfield (Zero Raster/Nebula Fillrate Overhead):
- *  1. Deep Galactic Star-Cloud & Background Starbed (7,600 resolved pinpoint stars in r=[215..395]
- *     with CPU-baked galactic star-cloud clumping and Great Rift dust-lane reddening).
- *  2. Foreground/Midground 3D Parallax Star Catalog (~3,800 Planckian blackbody stars in r=[72..205],
+ * 4-Layer Astronomical Deep-Space Environment (without full-screen sky-dome fillrate overhead):
+ *  1. Deep Galactic Star-Cloud & Background Starbed (8,200 resolved pinpoint stars in r=[215..395]).
+ *  2. 3D Volumetric Interstellar Dust & Nebula Cloud Quads (Premultiplied-Alpha dark Bok globules
+ *     that physically occlude background stars + luminous emission & Pleiades reflection filaments).
+ *  3. Foreground/Midground 3D Parallax Star Catalog (~3,800 Planckian blackbody stars in r=[72..205],
  *     14 Plummer-profile Open Star Clusters, multi-harmonic scintillation & 4-point diffraction spikes).
- *  3. Near-Field 3D Pinpoint Micro-Stardust (720 crisp GPU curl-advected micro-grains in r=[32..116]
- *     for subtle close-range 3D orbital/pan/zoom dimensionality).
+ *  4. Living 3D Cosmic & Zodiacal Space-Dust Simulation (1,280 GPU curl-advected micro-grains & bokeh discs).
  */
 export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
   const rand = createMulberry32(0xa572a115);
@@ -1322,7 +1382,7 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
   // ============================================================================
   // LAYER 1: Deep Galactic Star-Cloud & Background Starbed (r = 215..395)
   // ============================================================================
-  const deepStarCount = 7600;
+  const deepStarCount = 8200;
   const deepPos = new Float32Array(deepStarCount * 3);
   const deepCol = new Float32Array(deepStarCount * 3);
   const deepSize = new Float32Array(deepStarCount);
@@ -1471,6 +1531,257 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
     });
   }
 
+  // ============================================================================
+  // LAYER 2: 3D Volumetric Interstellar Dust & Nebula Cloud Quads (r = 128..220)
+  // ============================================================================
+  interface CloudSheetSpec {
+    pos: [number, number, number];
+    size: number;
+    rotation: number;
+    color: [number, number, number];
+    seed: [number, number];
+    kind: number; // 0 = luminous H-II/reflection wisp, 1 = dark molecular dust cloud, 2 = Pleiades cluster cocoon
+    opacity: number;
+  }
+
+  const cloudSpecs: CloudSheetSpec[] = [];
+
+  // 2A. Dark Absorbing Molecular Dust Clouds & Bok Globules along the Galactic Rift (48 sheets)
+  for (let i = 0; i < 48; i++) {
+    const lon = rand() * Math.PI * 2;
+    const sinLat = (rand() - 0.5) * 0.14;
+    const cosLat = Math.sqrt(Math.max(0, 1 - sinLat * sinLat));
+    const radius = 132 + rand() * 84;
+    galacticToLocal(cosLat * Math.cos(lon), sinLat, cosLat * Math.sin(lon), radius, tmpVec);
+
+    const nearCore = Math.max(0, Math.cos(lon));
+    const rimColor: [number, number, number] =
+      rand() < 0.58 + nearCore * 0.25
+        ? [0.026 + nearCore * 0.016, 0.017 + nearCore * 0.01, 0.01]
+        : [0.012, 0.02, 0.034];
+
+    cloudSpecs.push({
+      pos: [tmpVec.x, tmpVec.y, tmpVec.z],
+      size: 23 + rand() * 34,
+      rotation: rand() * Math.PI * 2,
+      color: rimColor,
+      seed: [rand() * 37.3, rand() * 37.3],
+      kind: 1.0,
+      opacity: 0.22 + rand() * 0.22,
+    });
+  }
+
+  // 2B. Luminous H-II Emission & Galactic Reflection Nebula Filaments (64 sheets)
+  const luminousNebulaPalette: Array<{ col: [number, number, number]; weight: number }> = [
+    { col: [0.016, 0.044, 0.082], weight: 0.34 }, // Sapphire Reflection Dust
+    { col: [0.012, 0.056, 0.068], weight: 0.24 }, // O-III Teal-Cyan Ionization Veil
+    { col: [0.062, 0.015, 0.029], weight: 0.22 }, // H-Alpha Rose-Crimson Emission
+    { col: [0.052, 0.037, 0.019], weight: 0.2 }, // Rho Ophiuchi Warm Golden Proto-Stellar Dust
+  ];
+
+  for (let i = 0; i < 64; i++) {
+    const lon = rand() * Math.PI * 2;
+    const signedPow = (rand() < 0.5 ? -1 : 1) * Math.pow(rand(), 1.85);
+    const sinLat = Math.sin(signedPow * 0.26);
+    const cosLat = Math.sqrt(Math.max(0, 1 - sinLat * sinLat));
+    const radius = 128 + rand() * 92;
+    galacticToLocal(cosLat * Math.cos(lon), sinLat, cosLat * Math.sin(lon), radius, tmpVec);
+
+    let pick = rand();
+    let chosen = luminousNebulaPalette[0].col;
+    for (const entry of luminousNebulaPalette) {
+      if (pick <= entry.weight) {
+        chosen = entry.col;
+        break;
+      }
+      pick -= entry.weight;
+    }
+
+    cloudSpecs.push({
+      pos: [tmpVec.x, tmpVec.y, tmpVec.z],
+      size: 21 + rand() * 38,
+      rotation: rand() * Math.PI * 2,
+      color: chosen,
+      seed: [rand() * 53.9, rand() * 53.9],
+      kind: 0.0,
+      opacity: 0.32 + rand() * 0.34,
+    });
+  }
+
+  // 2C. Pleiades / Merope-Style Striated Reflection Nebulosity Cocoons around Young OB Clusters (8 sheets)
+  for (const cluster of openClusters) {
+    if (!cluster.isYoungOb) continue;
+    tmpVec.copy(cluster.center).multiplyScalar(1.04);
+    cloudSpecs.push({
+      pos: [tmpVec.x, tmpVec.y, tmpVec.z],
+      size: cluster.coreRadius * 5.4,
+      rotation: rand() * Math.PI * 2,
+      color: [0.024, 0.064, 0.115],
+      seed: [rand() * 29.1, rand() * 29.1],
+      kind: 2.0,
+      opacity: 0.48 + rand() * 0.18,
+    });
+  }
+
+  // Sort cloud sheets back-to-front by radial distance
+  cloudSpecs.sort((a, b) => {
+    const da = a.pos[0] * a.pos[0] + a.pos[1] * a.pos[1] + a.pos[2] * a.pos[2];
+    const db = b.pos[0] * b.pos[0] + b.pos[1] * b.pos[1] + b.pos[2] * b.pos[2];
+    return db - da;
+  });
+
+  const quadCount = cloudSpecs.length;
+  const quadVertCount = quadCount * 4;
+  const nebQuadPos = new Float32Array(quadVertCount * 3);
+  const nebQuadCorner = new Float32Array(quadVertCount * 2);
+  const nebQuadSize = new Float32Array(quadVertCount);
+  const nebQuadRot = new Float32Array(quadVertCount);
+  const nebQuadCol = new Float32Array(quadVertCount * 3);
+  const nebQuadSeed = new Float32Array(quadVertCount * 2);
+  const nebQuadKind = new Float32Array(quadVertCount);
+  const nebQuadOpacity = new Float32Array(quadVertCount);
+  const nebQuadIndices = new Uint16Array(quadCount * 6);
+
+  const cornerOffsets: Array<[number, number]> = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+
+  for (let i = 0; i < quadCount; i++) {
+    const spec = cloudSpecs[i];
+    const baseV = i * 4;
+    for (let k = 0; k < 4; k++) {
+      const vi = baseV + k;
+      nebQuadPos[vi * 3] = spec.pos[0];
+      nebQuadPos[vi * 3 + 1] = spec.pos[1];
+      nebQuadPos[vi * 3 + 2] = spec.pos[2];
+      nebQuadCorner[vi * 2] = cornerOffsets[k][0];
+      nebQuadCorner[vi * 2 + 1] = cornerOffsets[k][1];
+      nebQuadSize[vi] = spec.size;
+      nebQuadRot[vi] = spec.rotation;
+      nebQuadCol[vi * 3] = spec.color[0];
+      nebQuadCol[vi * 3 + 1] = spec.color[1];
+      nebQuadCol[vi * 3 + 2] = spec.color[2];
+      nebQuadSeed[vi * 2] = spec.seed[0];
+      nebQuadSeed[vi * 2 + 1] = spec.seed[1];
+      nebQuadKind[vi] = spec.kind;
+      nebQuadOpacity[vi] = spec.opacity;
+    }
+    const baseI = i * 6;
+    nebQuadIndices[baseI] = baseV;
+    nebQuadIndices[baseI + 1] = baseV + 1;
+    nebQuadIndices[baseI + 2] = baseV + 2;
+    nebQuadIndices[baseI + 3] = baseV;
+    nebQuadIndices[baseI + 4] = baseV + 2;
+    nebQuadIndices[baseI + 5] = baseV + 3;
+  }
+
+  const volumetricNebulaGeometry = new THREE.BufferGeometry();
+  volumetricNebulaGeometry.setAttribute('position', new THREE.BufferAttribute(nebQuadPos, 3));
+  volumetricNebulaGeometry.setAttribute('aCorner', new THREE.BufferAttribute(nebQuadCorner, 2));
+  volumetricNebulaGeometry.setAttribute('aCloudSize', new THREE.BufferAttribute(nebQuadSize, 1));
+  volumetricNebulaGeometry.setAttribute('aRotation', new THREE.BufferAttribute(nebQuadRot, 1));
+  volumetricNebulaGeometry.setAttribute('aColor', new THREE.BufferAttribute(nebQuadCol, 3));
+  volumetricNebulaGeometry.setAttribute('aSeed', new THREE.BufferAttribute(nebQuadSeed, 2));
+  volumetricNebulaGeometry.setAttribute('aCloudKind', new THREE.BufferAttribute(nebQuadKind, 1));
+  volumetricNebulaGeometry.setAttribute('aOpacity', new THREE.BufferAttribute(nebQuadOpacity, 1));
+  volumetricNebulaGeometry.setIndex(new THREE.BufferAttribute(nebQuadIndices, 1));
+  volumetricNebulaGeometry.computeBoundingSphere();
+
+  const volumetricNebulaMaterial = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      attribute vec2 aCorner;
+      attribute float aCloudSize;
+      attribute float aRotation;
+      attribute vec3 aColor;
+      attribute vec2 aSeed;
+      attribute float aCloudKind;
+      attribute float aOpacity;
+      varying vec2 vCorner;
+      varying vec3 vColor;
+      varying vec2 vSeed;
+      varying float vCloudKind;
+      varying float vOpacity;
+      void main() {
+        vCorner = aCorner;
+        vColor = aColor;
+        vSeed = aSeed;
+        vCloudKind = aCloudKind;
+        vOpacity = aOpacity;
+        vec4 mvCenter = modelViewMatrix * vec4(position, 1.0);
+        float c = cos(aRotation);
+        float s = sin(aRotation);
+        vec2 rotated = mat2(c, -s, s, c) * aCorner;
+        mvCenter.xy += rotated * aCloudSize;
+        gl_Position = projectionMatrix * mvCenter;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vCorner;
+      varying vec3 vColor;
+      varying vec2 vSeed;
+      varying float vCloudKind;
+      varying float vOpacity;
+      ${VN_NOISE_GLSL}
+
+      void main() {
+        float r2 = dot(vCorner, vCorner);
+        if (r2 > 0.88) discard;
+        float r = sqrt(r2);
+        float radialFalloff = pow(1.0 - smoothstep(0.08, 0.938, r), 1.85);
+
+        vec2 drift = vec2(uTime * 0.013, -uTime * 0.009);
+        vec2 p = vCorner * vec2(1.85, 2.75) + vSeed;
+        vec2 warp = vec2(
+          vnFbm3(p * 0.92 + vec2(2.1, -1.4), drift * 0.6),
+          vnFbm3(p * 0.92 + vec2(-3.2, 2.5), -drift * 0.6)
+        );
+        float fbmVal = vnFbm4(p * 1.45 + (warp - 0.5) * 1.6, drift);
+        float ridgeVal = vnRidged3(p * 1.62 + (warp - 0.5) * 1.32, drift * 0.85);
+
+        if (vCloudKind > 0.5 && vCloudKind < 1.5) {
+          // Dark Molecular Dust / Bok Globule (Premultiplied Alpha occludes deep stars behind)
+          float dustShape = smoothstep(0.28, 0.78, fbmVal * 0.54 + ridgeVal * 0.62) * radialFalloff;
+          float alpha = clamp(dustShape * vOpacity, 0.0, 0.45);
+          float thinRim = dustShape * (1.0 - dustShape * 0.86) * radialFalloff;
+          vec3 coldCore = vec3(0.0009, 0.0012, 0.0021) * alpha;
+          vec3 scatterRim = vColor * thinRim * vOpacity * 0.95;
+          gl_FragColor = vec4(coldCore + scatterRim, alpha);
+        } else if (vCloudKind >= 1.5) {
+          // Pleiades / Merope striated reflection dust filaments around young OB clusters
+          float striation = vnRidged3(vec2(vCorner.x * 4.3, vCorner.y * 1.55) + vSeed, drift * 0.7);
+          float wisp = smoothstep(0.22, 0.86, fbmVal * 0.56 + striation * 0.54) * radialFalloff;
+          gl_FragColor = vec4(vColor * wisp * vOpacity, 0.0);
+        } else {
+          // Luminous H-II Emission & Reflection Nebula Filaments
+          float wisp = smoothstep(0.30, 0.85, fbmVal * 0.62 + ridgeVal * 0.48) * radialFalloff;
+          float ionizationFront = pow(max(0.0, ridgeVal * radialFalloff), 2.5) * 0.45;
+          gl_FragColor = vec4(vColor * (wisp + ionizationFront) * vOpacity, 0.0);
+        }
+      }
+    `,
+    side: THREE.DoubleSide,
+    transparent: true,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+    depthTest: true,
+    depthWrite: false,
+    fog: false,
+  });
+
+  // ============================================================================
+  // LAYER 3: Foreground/Midground Parallax Stars, 14 Open Clusters & Diffraction Spikes
+  // ============================================================================
   const clusterStarTotal = openClusters.reduce((acc, c) => acc + c.starCount, 0);
   const fieldStarCount = 3250;
   const fgStarCount = clusterStarTotal + fieldStarCount;
@@ -1674,39 +1985,40 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
   });
 
   // ============================================================================
-  // LAYER 3: Crisp Near-Field 3D Parallax Micro-Stardust Pinpoints (r = 32..116)
+  // LAYER 4: Living 3D Cosmic & Zodiacal Space-Dust Simulation with Bokeh Discs (r = 25.5..116)
   // ============================================================================
-  const dustCount = 720;
+  const dustCount = 1280;
   const dustPos = new Float32Array(dustCount * 3);
   const dustCol = new Float32Array(dustCount * 3);
   const dustSize = new Float32Array(dustCount);
   const dustPhase = new Float32Array(dustCount);
   const dustOrbitSpeed = new Float32Array(dustCount);
   const dustDriftAmp = new Float32Array(dustCount);
+  const dustBokeh = new Float32Array(dustCount);
 
   const dustPalette: Array<[number, number, number]> = [
-    [0.64, 0.54, 0.34], // Warm Astrolabe Gold Pinpoint
-    [0.78, 0.74, 0.62], // Champagne Ivory Pinpoint
-    [0.52, 0.74, 0.96], // Sapphire-Ice Pinpoint
-    [0.68, 0.78, 0.88], // Cool Silver-Slate Pinpoint
+    [0.58, 0.46, 0.26], // Zodiacal Antique Gold Silicate
+    [0.68, 0.62, 0.48], // Solar Champagne Micron Grain
+    [0.34, 0.58, 0.82], // Ice-Crystal Sapphire Mote
+    [0.52, 0.66, 0.78], // Cool Interstellar Silver-Slate
   ];
 
   for (let i = 0; i < dustCount; i++) {
-    const isEclipticHalo = rand() < 0.45;
+    const isZodiacalBelt = rand() < 0.56;
     const theta = rand() * Math.PI * 2;
     let x: number;
     let y: number;
     let z: number;
     let rWorld: number;
 
-    if (isEclipticHalo) {
-      rWorld = 32 + Math.pow(rand(), 1.1) * 52;
-      const verticalSigma = (3.2 + rWorld * 0.2) * (rand() - 0.5);
+    if (isZodiacalBelt) {
+      rWorld = 25.5 + Math.pow(rand(), 1.15) * 52.5;
+      const verticalSigma = (2.4 + rWorld * 0.17) * (rand() - 0.5) * (rand() + 0.35);
       x = Math.cos(theta) * rWorld;
       y = verticalSigma;
       z = Math.sin(theta) * rWorld;
     } else {
-      rWorld = 34 + Math.pow(rand(), 0.95) * 82;
+      rWorld = 29 + Math.pow(rand(), 0.95) * 87;
       const sinLat = rand() * 2 - 1;
       const cosLat = Math.sqrt(Math.max(0, 1 - sinLat * sinLat));
       x = cosLat * Math.cos(theta) * rWorld;
@@ -1718,16 +2030,27 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
     dustPos[i * 3 + 1] = y;
     dustPos[i * 3 + 2] = z;
 
-    const [dr, dg, db] = dustPalette[Math.floor(rand() * dustPalette.length)];
-    const lum = 0.28 + rand() * 0.34;
+    const isSoftBokeh = rand() < 0.14; // 14% subtle out-of-focus optical lens bokeh discs
+    dustBokeh[i] = isSoftBokeh ? 1.0 : 0.0;
+
+    const paletteIdx = isZodiacalBelt
+      ? rand() < 0.68
+        ? rand() < 0.55
+          ? 0
+          : 1
+        : 3
+      : Math.floor(rand() * dustPalette.length);
+    const [dr, dg, db] = dustPalette[paletteIdx];
+    const lum = isSoftBokeh ? 0.16 + rand() * 0.14 : 0.34 + rand() * 0.36;
+
     dustCol[i * 3] = dr * lum;
     dustCol[i * 3 + 1] = dg * lum;
     dustCol[i * 3 + 2] = db * lum;
 
-    dustSize[i] = 1.0 + Math.pow(rand(), 1.6) * 1.45;
+    dustSize[i] = isSoftBokeh ? 4.8 + rand() * 4.6 : 1.15 + Math.pow(rand(), 1.5) * 1.85;
     dustPhase[i] = rand() * Math.PI * 2;
-    dustOrbitSpeed[i] = (0.036 + rand() * 0.044) / Math.sqrt(Math.max(30, rWorld));
-    dustDriftAmp[i] = 0.45 + rand() * 1.1;
+    dustOrbitSpeed[i] = (0.045 + rand() * 0.055) / Math.sqrt(Math.max(25, rWorld));
+    dustDriftAmp[i] = 0.55 + rand() * 1.35;
   }
 
   const cosmicDustGeometry = new THREE.BufferGeometry();
@@ -1737,11 +2060,13 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
   cosmicDustGeometry.setAttribute('aPhase', new THREE.BufferAttribute(dustPhase, 1));
   cosmicDustGeometry.setAttribute('aOrbitSpeed', new THREE.BufferAttribute(dustOrbitSpeed, 1));
   cosmicDustGeometry.setAttribute('aDriftAmp', new THREE.BufferAttribute(dustDriftAmp, 1));
+  cosmicDustGeometry.setAttribute('aBokeh', new THREE.BufferAttribute(dustBokeh, 1));
 
   const cosmicDustMaterial = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uPixelRatio: { value: initialDpr },
+      uGalCoreDir: { value: galX.clone() },
     },
     vertexShader: `
       attribute vec3 aColor;
@@ -1749,12 +2074,17 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
       attribute float aPhase;
       attribute float aOrbitSpeed;
       attribute float aDriftAmp;
+      attribute float aBokeh;
       uniform float uTime;
       uniform float uPixelRatio;
+      uniform vec3 uGalCoreDir;
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vBokeh;
 
       void main() {
+        vBokeh = aBokeh;
+
         float ang = aOrbitSpeed * uTime;
         float ca = cos(ang);
         float sa = sin(ang);
@@ -1765,9 +2095,9 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
         );
 
         vec3 curlDrift = vec3(
-          sin(uTime * 0.16 + aPhase) * cos(orbited.y * 0.08 + uTime * 0.10),
-          sin(uTime * 0.13 + aPhase * 1.37) * 0.8,
-          cos(uTime * 0.15 + aPhase * 0.83) * sin(orbited.x * 0.08 + uTime * 0.11)
+          sin(uTime * 0.19 + aPhase) * cos(orbited.y * 0.08 + uTime * 0.11),
+          sin(uTime * 0.14 + aPhase * 1.37) * 0.85,
+          cos(uTime * 0.17 + aPhase * 0.83) * sin(orbited.x * 0.08 + uTime * 0.13)
         ) * aDriftAmp;
 
         vec3 finalPos = orbited + curlDrift;
@@ -1776,29 +2106,46 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
         vec4 mvPos = modelViewMatrix * vec4(finalPos, 1.0);
         float viewDist = max(1.0, -mvPos.z);
 
-        float innerSanctuary = smoothstep(26.0, 33.0, rCenter);
-        float nearLensFade = smoothstep(5.0, 16.0, viewDist);
-        float farEnvelopeFade = 1.0 - smoothstep(96.0, 128.0, viewDist);
-        float shimmer = 0.78 + 0.22 * sin(uTime * 1.1 + aPhase * 2.1);
+        float innerSanctuary = smoothstep(23.5, 29.5, rCenter);
+        float nearLensFade = smoothstep(3.8, 14.5, viewDist);
+        float farEnvelopeFade = 1.0 - smoothstep(95.0, 128.0, viewDist);
 
-        vColor = aColor;
+        vec3 worldPos = (modelMatrix * vec4(finalPos, 1.0)).xyz;
+        vec3 viewRay = normalize(worldPos - cameraPosition);
+        float mieForward = 0.72 + 0.48 * pow(max(0.0, dot(viewRay, uGalCoreDir)), 3.0);
+        float shimmer = 0.76 + 0.24 * sin(uTime * 1.15 + aPhase * 2.1);
+
+        vColor = aColor * mieForward;
         vAlpha = innerSanctuary * nearLensFade * farEnvelopeFade * shimmer;
 
-        gl_PointSize = clamp(aSize * uPixelRatio * (48.0 / viewDist), 0.9, 3.8 * uPixelRatio);
+        float maxPt = aBokeh > 0.5 ? 18.0 * uPixelRatio : 5.5 * uPixelRatio;
+        gl_PointSize = clamp(aSize * uPixelRatio * (52.0 / viewDist), 0.95, maxPt);
         gl_Position = projectionMatrix * mvPos;
       }
     `,
     fragmentShader: `
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vBokeh;
 
       void main() {
-        if (vAlpha <= 0.005) discard;
+        if (vAlpha <= 0.004) discard;
         vec2 uv = gl_PointCoord - vec2(0.5);
         float d = length(uv) * 2.0;
         if (d > 1.0) discard;
-        float pinpoint = exp(-d * d * 7.5) * 0.76 + pow(1.0 - d, 2.3) * 0.24;
-        gl_FragColor = vec4(vColor, clamp(pinpoint * vAlpha, 0.0, 1.0));
+
+        float shape;
+        if (vBokeh > 0.5) {
+          // Soft out-of-focus telescope bokeh disc with subtle Airy rim
+          float disc = smoothstep(1.0, 0.72, d);
+          float rim = 0.66 + 0.34 * smoothstep(0.32, 0.82, d);
+          shape = disc * rim * 0.22;
+        } else {
+          // Crisp glinting micro-silicate / ice grain
+          shape = exp(-d * d * 6.8) * 0.72 + pow(1.0 - d, 2.2) * 0.26;
+        }
+
+        gl_FragColor = vec4(vColor, clamp(shape * vAlpha, 0.0, 1.0));
       }
     `,
     transparent: true,
@@ -1811,6 +2158,8 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
   return {
     deepStarsGeometry,
     deepStarsMaterial,
+    volumetricNebulaGeometry,
+    volumetricNebulaMaterial,
     foregroundStarsGeometry,
     foregroundStarsMaterial,
     cosmicDustGeometry,
@@ -1818,6 +2167,7 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
     update: (elapsedTime: number, pixelRatio: number) => {
       deepStarsMaterial.uniforms.uTime.value = elapsedTime;
       deepStarsMaterial.uniforms.uPixelRatio.value = pixelRatio;
+      volumetricNebulaMaterial.uniforms.uTime.value = elapsedTime;
       foregroundStarsMaterial.uniforms.uTime.value = elapsedTime;
       foregroundStarsMaterial.uniforms.uPixelRatio.value = pixelRatio;
       cosmicDustMaterial.uniforms.uTime.value = elapsedTime;
@@ -1826,6 +2176,8 @@ export function createDeepSpaceStarfieldAssets(): DeepSpaceStarfieldAssets {
     dispose: () => {
       deepStarsGeometry.dispose();
       deepStarsMaterial.dispose();
+      volumetricNebulaGeometry.dispose();
+      volumetricNebulaMaterial.dispose();
       foregroundStarsGeometry.dispose();
       foregroundStarsMaterial.dispose();
       cosmicDustGeometry.dispose();

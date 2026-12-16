@@ -1608,7 +1608,15 @@ function DeepSpaceStarfield3D() {
           frustumCulled={false}
           raycast={NOOP_RAYCAST}
         />
-        {/* Layer 2: Foreground 3D Parallax Stars, 14 Open Clusters & 4-Point Diffraction Beacons */}
+        {/* Layer 2: 3D Volumetric Interstellar Dust Lanes, Bok Globules & Nebula Quad Sheets */}
+        <mesh
+          geometry={starfield.volumetricNebulaGeometry}
+          material={starfield.volumetricNebulaMaterial}
+          renderOrder={-16}
+          frustumCulled={false}
+          raycast={NOOP_RAYCAST}
+        />
+        {/* Layer 3: Foreground 3D Parallax Stars, 14 Open Clusters & 4-Point Diffraction Beacons */}
         <points
           geometry={starfield.foregroundStarsGeometry}
           material={starfield.foregroundStarsMaterial}
@@ -1618,7 +1626,7 @@ function DeepSpaceStarfield3D() {
         />
       </group>
 
-      {/* Layer 3: Crisp Near-Field 3D Pinpoint Micro-Stardust surrounding the outer Astrolabe */}
+      {/* Layer 4: Living 3D Cosmic & Zodiacal Space-Dust Simulation with Bokeh Discs */}
       <points
         geometry={starfield.cosmicDustGeometry}
         material={starfield.cosmicDustMaterial}
