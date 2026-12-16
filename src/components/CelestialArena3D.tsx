@@ -903,6 +903,70 @@ interface SafariGestureEvent extends Event {
   clientY: number;
 }
 
+const SIDEBAR_TRANSITION_MS = 380;
+
+/**
+ * Analytic Newton-Raphson solver matching browser CSS compositor cubic-bezier(x1, y1, x2, y2)
+ * so Three.js camera viewOffset glides in exact sub-pixel lockstep with the sliding drawer.
+ */
+function evalCubicBezier(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  u: number,
+): number {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+
+  let s = u;
+  for (let i = 0; i < 6; i++) {
+    const x = ((ax * s + bx) * s + cx) * s - u;
+    if (Math.abs(x) < 1e-6) break;
+    const dx = (3 * ax * s + 2 * bx) * s + cx;
+    if (Math.abs(dx) < 1e-6) break;
+    s -= x / dx;
+  }
+  s = s < 0 ? 0 : s > 1 ? 1 : s;
+  return ((ay * s + by) * s + cy) * s;
+}
+
+function computeDesktopDrawerOverlapPx(
+  isSidebarCollapsed: boolean,
+  canvasWidth: number,
+): number {
+  if (typeof window === 'undefined') return 0;
+  const vw = window.innerWidth;
+  if (vw < 1024 || isSidebarCollapsed) return 0;
+  const railPx = Math.max(0, vw - canvasWidth);
+  const totalExpandedPx = Math.min(vw / 3, 800);
+  return Math.max(0, totalExpandedPx - railPx);
+}
+
+function applyCameraHorizontalCenterShift(
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+  drawerOverlapPx: number,
+): void {
+  if (!(camera instanceof THREE.PerspectiveCamera)) return;
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  if (Math.abs(drawerOverlapPx) < 0.05) {
+    if (camera.view?.enabled) {
+      camera.clearViewOffset();
+    }
+    return;
+  }
+  camera.setViewOffset(w, h, -drawerOverlapPx * 0.5, 0, w, h);
+}
+
 /**
  * Apple MacBook ProMotion Trackpad & Precision Camera Rig:
  * - Two-finger trackpad glide (deltaX, deltaY): 1:1 natural 360° panning across the ecliptic plane
@@ -910,21 +974,46 @@ interface SafariGestureEvent extends Event {
  * - One-finger click-drag: 3D orbit/tilt (via OrbitControls)
  * - Shift + drag / right-click drag: ecliptic plane pan (via OrbitControls)
  * - Preset triggers: smooth damped glide to 3D Perspective, Top-Down, or Recenter (0,0,0)
+ * - Sidebar drawer glide: smooth 380ms cubic-bezier frustum centering via camera.setViewOffset
  */
 function TrackpadCameraRig({
   presetTrigger,
   controlsRef,
   inputMode,
+  isSidebarCollapsed,
 }: {
   presetTrigger: { mode: 'PERSPECTIVE' | 'TOPDOWN' | 'RECENTER'; seq: number };
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
   inputMode: PointerInputMode;
+  isSidebarCollapsed: boolean;
 }) {
   const { camera, size, gl } = useThree();
   const targetCamPos = useRef<THREE.Vector3 | null>(null);
   const targetLookAt = useRef<THREE.Vector3 | null>(null);
   const didInitRef = useRef(false);
   const lastHandledPresetSeq = useRef(0);
+  const isSidebarCollapsedRef = useRef(isSidebarCollapsed);
+  isSidebarCollapsedRef.current = isSidebarCollapsed;
+
+  const drawerAnimRef = useRef<{
+    fromPx: number;
+    toPx: number;
+    currentPx: number;
+    startMs: number;
+    durationMs: number;
+    isAnimating: boolean;
+    initialized: boolean;
+    lastCollapsed: boolean;
+  }>({
+    fromPx: 0,
+    toPx: 0,
+    currentPx: 0,
+    startMs: 0,
+    durationMs: SIDEBAR_TRANSITION_MS,
+    isAnimating: false,
+    initialized: false,
+    lastCollapsed: isSidebarCollapsed,
+  });
 
   // Zero-allocation trackpad velocity accumulators
   const pendingPan = useRef(new THREE.Vector3());
@@ -941,8 +1030,56 @@ function TrackpadCameraRig({
   const scratchHit = useMemo(() => new THREE.Vector3(), []);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
 
+  // Synchronize camera frustum center offset with the sliding side panel
+  useLayoutEffect(() => {
+    const anim = drawerAnimRef.current;
+    const targetOverlap = computeDesktopDrawerOverlapPx(isSidebarCollapsed, size.width);
+
+    if (!anim.initialized) {
+      anim.initialized = true;
+      anim.fromPx = targetOverlap;
+      anim.toPx = targetOverlap;
+      anim.currentPx = targetOverlap;
+      anim.lastCollapsed = isSidebarCollapsed;
+      anim.isAnimating = false;
+      applyCameraHorizontalCenterShift(camera, size.width, size.height, targetOverlap);
+      return;
+    }
+
+    if (anim.lastCollapsed !== isSidebarCollapsed) {
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+      anim.lastCollapsed = isSidebarCollapsed;
+      anim.fromPx = anim.currentPx;
+      anim.toPx = targetOverlap;
+      anim.startMs = performance.now();
+      anim.durationMs = prefersReduced ? 0 : SIDEBAR_TRANSITION_MS;
+      if (anim.durationMs === 0 || Math.abs(anim.toPx - anim.fromPx) < 0.1) {
+        anim.currentPx = targetOverlap;
+        anim.isAnimating = false;
+        applyCameraHorizontalCenterShift(camera, size.width, size.height, targetOverlap);
+      } else {
+        anim.isAnimating = true;
+      }
+      return;
+    }
+
+    // Window resize while stationary or mid-flight
+    anim.toPx = targetOverlap;
+    if (!anim.isAnimating) {
+      anim.currentPx = targetOverlap;
+      applyCameraHorizontalCenterShift(camera, size.width, size.height, targetOverlap);
+    }
+  }, [isSidebarCollapsed, size.width, size.height, camera]);
+
   useEffect(() => {
-    const aspect = Math.max(0.75, size.width / Math.max(1, size.height));
+    const overlap = computeDesktopDrawerOverlapPx(
+      isSidebarCollapsedRef.current,
+      size.width,
+    );
+    const visibleWidth = Math.max(320, size.width - overlap);
+    const aspect = Math.max(0.75, visibleWidth / Math.max(1, size.height));
     const scale = Math.max(1, 1.68 / aspect);
     if (!didInitRef.current) {
       didInitRef.current = true;
@@ -1078,6 +1215,20 @@ function TrackpadCameraRig({
   }, [gl, camera, controlsRef, inputMode, scratchRight, scratchForward]);
 
   useFrame((_, delta) => {
+    // 0. Sub-pixel horizontal frustum centering glide synchronized with sliding side panel
+    const anim = drawerAnimRef.current;
+    if (anim.isAnimating) {
+      const u = (performance.now() - anim.startMs) / Math.max(1, anim.durationMs);
+      if (u >= 1) {
+        anim.currentPx = anim.toPx;
+        anim.isAnimating = false;
+      } else {
+        const eased = evalCubicBezier(0.22, 1, 0.36, 1, u);
+        anim.currentPx = anim.fromPx + (anim.toPx - anim.fromPx) * eased;
+      }
+      applyCameraHorizontalCenterShift(camera, size.width, size.height, anim.currentPx);
+    }
+
     const controls = controlsRef.current;
     const dt = Math.min(0.1, delta);
 
@@ -2364,6 +2515,7 @@ function AstrolabeScene({
   cameraPreset,
   onDoubleClickFloor,
   hudDomRefs,
+  isSidebarCollapsed,
 }: {
   snapshot: EphemerisSnapshot;
   layout: ComputedSceneLayout;
@@ -2383,6 +2535,7 @@ function AstrolabeScene({
   cameraPreset: { mode: 'PERSPECTIVE' | 'TOPDOWN' | 'RECENTER'; seq: number };
   onDoubleClickFloor: () => void;
   hudDomRefs: React.MutableRefObject<Record<string, HTMLDivElement | null>>;
+  isSidebarCollapsed: boolean;
 }) {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const bezelTexture = useMemo(() => createZodiacBezelTexture(), []);
@@ -2498,6 +2651,7 @@ function AstrolabeScene({
         presetTrigger={cameraPreset}
         controlsRef={controlsRef}
         inputMode={inputMode}
+        isSidebarCollapsed={isSidebarCollapsed}
       />
       <ScreenSpaceProjector anchors={layout.projectedAnchors} domRefs={hudDomRefs} />
 
@@ -3506,21 +3660,24 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     const offsetX = 18;
     const offsetY = 18;
 
+    const drawerOverlap = computeDesktopDrawerOverlapPx(isSidebarCollapsed, vpW);
+    const minX = drawerOverlap + pad;
+
     let x = pointerPosRef.current.x + offsetX;
     let y = pointerPosRef.current.y + offsetY;
 
     if (x + ttW + pad > vpW) {
-      x = Math.max(pad, pointerPosRef.current.x - ttW - offsetX);
+      x = Math.max(minX, pointerPosRef.current.x - ttW - offsetX);
     }
     if (y + ttH + pad > vpH) {
       const flippedY = pointerPosRef.current.y - ttH - offsetY;
       y = flippedY >= pad ? flippedY : Math.max(pad, vpH - ttH - pad);
     }
 
-    x = Math.max(pad, x);
+    x = Math.max(minX, x);
     y = Math.max(pad, y);
     tt.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
-  }, []);
+  }, [isSidebarCollapsed]);
 
   useLayoutEffect(() => {
     if (activeTooltipData) {
@@ -3578,12 +3735,18 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         isSidebarCollapsed
           ? 'h-[calc(100vh-44px)] min-h-[460px]'
           : 'h-[65vh] min-h-[480px]'
-      } lg:h-full lg:min-h-0 bg-[#07090E] overflow-hidden select-none ${
+      } max-lg:transition-[height] max-lg:duration-[360ms] max-lg:ease-[cubic-bezier(0.22,1,0.36,1)] lg:h-full lg:min-h-0 bg-[#07090E] overflow-hidden select-none ${
         hoveredTarget && !isDragging ? 'cursor-pointer' : ''
       }`}
     >
       {/* Top Overlay: Left [Slim Expandable Temporal Transport] | Right [HUD/Optics Icon Dropdown + Influence Hierarchy Dropdown + Planet Inspector] */}
-      <div className="pointer-events-none absolute top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2">
+      <div
+        className={`pointer-events-none absolute top-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2 left-3 lg:transition-[left] lg:duration-[380ms] lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isSidebarCollapsed
+            ? 'lg:left-3'
+            : 'lg:left-[calc(min(33.3333vw,800px)-3.5rem+0.75rem)]'
+        }`}
+      >
         {/* TOP-LEFT CORNER: Temporal Transport with Folded Live UTC & Julian Day Epoch Header */}
         <div className="pointer-events-auto w-[344px] sm:w-[404px] max-w-[calc(100vw-24px)] rounded-md border border-[#C8A45D]/35 bg-[#090D16]/94 px-2.5 py-2 backdrop-blur-md shadow-2xl">
           {/* Row 1: Prominent Active Astrolabe Date (UTC), Offset Status & Julian Day */}
@@ -5200,6 +5363,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             setCameraPreset((p) => ({ mode: 'RECENTER', seq: p.seq + 1 }))
           }
           hudDomRefs={hudDomRefs}
+          isSidebarCollapsed={isSidebarCollapsed}
         />
       </Canvas>
     </section>
