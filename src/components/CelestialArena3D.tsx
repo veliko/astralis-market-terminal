@@ -4811,10 +4811,29 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
 
           {/* MAIN FLUSH SINGLE-LINE TEMPORAL & SCENE CONTROLS BEZEL (bottom-0, zero gap, 1 clean row) */}
           <div className="flex max-w-full items-center gap-2.5 overflow-x-auto rounded-t-xl border-x border-t border-[#C8A45D]/45 bg-gradient-to-b from-[#111827]/96 via-[#0A0E18]/96 to-[#070A12]/97 px-3 sm:px-3.5 py-1.5 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.86),inset_0_1px_0_rgba(243,220,159,0.2)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {/* LEFT SECTION: Epoch Readout + [ Play Menu | Slider Popup | Now ] */}
+            {/* LEFT SECTION: [ Now + Epoch Readout ] + [ Play Menu | Slider Popup ] */}
             <div className="flex items-center gap-2.5 shrink-0 flex-nowrap">
-              {/* Active Astrolabe Date & Precision Picker Trigger (untouched) */}
+              {/* Now Reset Button + Active Astrolabe Date & Precision Picker Trigger */}
               <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  id="timeline-reset-now"
+                  type="button"
+                  onClick={() => {
+                    if (isPlaying) onTogglePlay();
+                    if (playbackReverse) onToggleReverse();
+                    onJumpToDate(new Date(referenceNow.getTime()));
+                  }}
+                  title="Reset Playback & Jump to Live Current UTC Epoch"
+                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-bold whitespace-nowrap transition cursor-pointer ${
+                    Math.abs(deltaDaysFromNow) < 0.05 && !isPlaying
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                      : 'border-[#C8A45D]/50 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F]'
+                  }`}
+                >
+                  <RotateCcw className="h-3 w-3 shrink-0" />
+                  <span>NOW</span>
+                </button>
+
                 <button
                   id="toggle-temporal-expand-btn"
                   type="button"
@@ -4864,12 +4883,15 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                   {formatCompactOffset(deltaDaysFromNow)}
                 </span>
 
-                <span className="hidden md:inline font-mono-tabular text-[10px] leading-none text-slate-400 whitespace-nowrap">
+                <span
+                  title="Julian Day (JD) — continuous astronomical day count since 12:00 UTC on Jan 1, 4713 BC used by JPL / VSOP87 ephemeris calculations"
+                  className="hidden md:inline font-mono-tabular text-[10px] leading-none text-slate-400 whitespace-nowrap cursor-help"
+                >
                   JD {snapshot.julianDay.toFixed(2)}
                 </span>
               </div>
 
-              {/* Streamlined Temporal Actions: Play Menu Button · Slider Popup Button · Now Reset Button */}
+              {/* Streamlined Temporal Actions: Play Menu Button · Slider Popup Button */}
               <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
                 {/* 1. Play Menu Button (opens Play Controls Popup) */}
                 <button
@@ -5000,26 +5022,6 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       fill="currentColor"
                     />
                   </svg>
-                </button>
-
-                {/* 3. Now Button (resets playback & jumps back to Live Current UTC Epoch) */}
-                <button
-                  id="timeline-reset-now"
-                  type="button"
-                  onClick={() => {
-                    if (isPlaying) onTogglePlay();
-                    if (playbackReverse) onToggleReverse();
-                    onJumpToDate(new Date(referenceNow.getTime()));
-                  }}
-                  title="Reset Playback & Jump to Live Current UTC Epoch"
-                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-bold whitespace-nowrap transition cursor-pointer ${
-                    Math.abs(deltaDaysFromNow) < 0.05 && !isPlaying
-                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                      : 'border-[#C8A45D]/50 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F]'
-                  }`}
-                >
-                  <RotateCcw className="h-3 w-3 shrink-0" />
-                  <span>NOW</span>
                 </button>
               </div>
             </div>
