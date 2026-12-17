@@ -958,8 +958,8 @@ function applyCameraHorizontalCenterShift(
   if (!(camera instanceof THREE.PerspectiveCamera)) return;
   const w = Math.max(1, width);
   const h = Math.max(1, height);
-  // Balance vertical projection center between flush top bezel (~31px) and flush bottom controls bar (~75px)
-  const bottomDockOffsetY = h >= 560 ? 22 : 12;
+  // Balance vertical projection center between flush top bezel (~31px) and 1-line flush bottom bezel (~41px)
+  const bottomDockOffsetY = h >= 560 ? 6 : 4;
   camera.setViewOffset(w, h, -drawerOverlapPx * 0.5, bottomDockOffsetY, w, h);
 }
 
@@ -3200,6 +3200,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   const [opticsMenuOpen, setOpticsMenuOpen] = useState(false);
   const [hierarchyExpanded, setHierarchyExpanded] = useState(false);
   const [temporalExpanded, setTemporalExpanded] = useState(false);
+  const [scrubberOpen, setScrubberOpen] = useState(false);
   const [inputMode, setInputMode] = useState<PointerInputMode>('TRACKPAD');
   const [activeCameraView, setActiveCameraView] = useState<
     'PERSPECTIVE' | 'TOPDOWN' | 'FREE'
@@ -3274,7 +3275,9 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     activeCameraView === 'TOPDOWN';
 
   useEffect(() => {
-    if (!opticsMenuOpen && !hierarchyExpanded && !temporalExpanded) return;
+    if (!opticsMenuOpen && !hierarchyExpanded && !temporalExpanded && !scrubberOpen) {
+      return;
+    }
     const onPointerDown = (e: PointerEvent) => {
       if (
         bottomDockRef.current &&
@@ -3291,6 +3294,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         setOpticsMenuOpen(false);
         setHierarchyExpanded(false);
         setTemporalExpanded(false);
+        setScrubberOpen(false);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
@@ -3299,7 +3303,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [opticsMenuOpen, hierarchyExpanded, temporalExpanded]);
+  }, [opticsMenuOpen, hierarchyExpanded, temporalExpanded, scrubberOpen]);
 
   const handleHoverBodyStart = useCallback((bodyId: BodyId) => {
     setHoveredTarget((prev) =>
@@ -4039,8 +4043,8 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         </div>
       </div>
 
-      {/* FLUSH BOTTOM-CENTER TEMPORAL & SCENE CONTROLS BAR
-          Sits flush with the bottom viewport edge (bottom-0, zero gap) and strictly locked to 2 rows */}
+      {/* FLUSH SINGLE-LINE BOTTOM-CENTER TEMPORAL & SCENE CONTROLS BAR
+          Sits flush with the bottom viewport edge (bottom-0, zero gap); ±5Y slider opens upward on demand */}
       <div
         className={`pointer-events-none absolute bottom-0 right-3 z-20 flex flex-col items-center justify-end left-3 lg:transition-[left] lg:duration-[380ms] lg:ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isSidebarCollapsed
@@ -4051,7 +4055,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         <div
           ref={bottomDockRef}
           aria-label="Astrolabe Temporal Transport, Hierarchy, and Optics Bar"
-          className="pointer-events-auto relative w-full max-w-[1160px]"
+          className="pointer-events-auto relative w-fit max-w-full"
         >
           {/* UPWARD POPOVER 1: Precision UTC Datetime Picker & 8-Button Tactical Stepper */}
           {temporalExpanded && (
@@ -4537,259 +4541,58 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             </div>
           )}
 
-          {/* MAIN FLUSH TEMPORAL & SCENE CONTROLS BEZEL (bottom-0, top-only border/rounding, strictly 2 lines) */}
-          <div className="flex flex-col sm:flex-row sm:items-stretch rounded-t-xl border-x border-t border-[#C8A45D]/45 bg-gradient-to-b from-[#111827]/96 via-[#0A0E18]/96 to-[#070A12]/97 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.86),inset_0_1px_0_rgba(243,220,159,0.2)]">
-            <div className="flex-1 min-w-0 px-3 sm:px-3.5 py-1.5">
-              {/* Row 1 (strictly single-line h-7): Active UTC Epoch Readout (Left) + Pro Transport Deck (Right) */}
-              <div className="flex items-center justify-between gap-2 flex-nowrap overflow-x-auto py-1 -my-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {/* Hero Active Astrolabe Date & Precision Picker Trigger */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    id="toggle-temporal-expand-btn"
-                    type="button"
-                    onClick={() => {
-                      setTemporalExpanded((open) => {
-                        const next = !open;
-                        if (next) {
-                          setHierarchyExpanded(false);
-                          setOpticsMenuOpen(false);
-                        }
-                        return next;
-                      });
-                    }}
-                    aria-expanded={temporalExpanded}
-                    title="Open Precision UTC Date Picker & Tactical Step Grid"
-                    className={`group flex h-7 items-center gap-1.5 rounded-md border px-2 text-left transition cursor-pointer ${
-                      temporalExpanded
-                        ? 'border-[#F3DC9F]/80 bg-[#151E30] shadow-[0_0_12px_rgba(227,197,130,0.2)]'
-                        : 'border-[#C8A45D]/40 bg-[#0D1322]/90 hover:border-[#F3DC9F]/70 hover:bg-[#131B2E]'
-                    }`}
-                  >
-                    <Clock className="h-3.5 w-3.5 shrink-0 text-[#E3C582]" />
-                    <span className="font-mono-tabular text-[12.5px] xl:text-[13.5px] leading-none font-bold tracking-wide text-[#FFF3D6] whitespace-nowrap">
-                      {snapshot.date.toISOString().replace('T', ' ').slice(0, 16)} UTC
-                    </span>
-                    {temporalExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#F3DC9F]" />
-                    ) : (
-                      <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]/85 group-hover:text-[#F3DC9F]" />
-                    )}
-                  </button>
-
-                  <span
-                    title={
-                      Math.abs(deltaDaysFromNow) < 0.05
-                        ? 'Live Real-Time Epoch'
-                        : `${deltaDaysFromNow > 0 ? '+' : ''}${deltaDaysFromNow.toFixed(1)} days vs Now`
-                    }
-                    className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono-tabular text-[9.5px] leading-none font-bold tracking-wide ${
-                      Math.abs(deltaDaysFromNow) < 0.05
-                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                        : 'border-[#C8A45D]/45 bg-[#C8A45D]/15 text-[#F3DC9F]'
-                    }`}
-                  >
-                    {formatCompactOffset(deltaDaysFromNow)}
+          {/* UPWARD POPOVER 4: On-Demand ±5Y (10-Year) Continuous Horological Timeline Scrubber */}
+          {scrubberOpen && (
+            <div
+              role="region"
+              aria-label="10-Year Ephemeris Timeline Scrubber"
+              className="absolute bottom-full inset-x-0 mb-2 z-30 min-w-[min(100vw-24px,680px)] rounded-xl border border-[#C8A45D]/55 bg-[#090D16]/97 px-4 pt-2.5 pb-3.5 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.88)] animate-panel-tab-enter"
+            >
+              <div className="mb-2 flex items-center justify-between gap-3 font-mono-tabular text-[10px]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-bold uppercase tracking-wider text-[#F3DC9F]">
+                    ±5Y Ephemeris Timeline Scrubber
                   </span>
-
-                  <span
-                    className={`${
-                      isSidebarCollapsed
-                        ? 'hidden xl:inline'
-                        : 'hidden min-[1660px]:inline'
-                    } font-mono-tabular text-[10px] leading-none text-slate-400 whitespace-nowrap`}
-                  >
-                    JD {snapshot.julianDay.toFixed(2)}
+                  <span className="hidden md:inline text-slate-400">
+                    · Click ◆ pins to jump to macro inflections
                   </span>
                 </div>
-
-                {/* Tactile Pro Transport Controls (non-wrapping) */}
-                <div className="flex items-center gap-1 xl:gap-1.5 shrink-0 flex-nowrap">
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="rounded border border-slate-800 bg-[#06090F] px-2 py-0.5 text-[9.5px] font-semibold text-[#E3C582]">
+                    {snapshot.date.toISOString().slice(0, 10)} (
+                    {formatCompactOffset(deltaDaysFromNow)})
+                  </span>
                   <button
-                    id="timeline-play-toggle"
                     type="button"
-                    onClick={onTogglePlay}
-                    title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
-                    className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 font-mono-tabular text-[10.5px] font-bold tracking-wider whitespace-nowrap transition cursor-pointer ${
-                      isPlaying
-                        ? 'border border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_12px_rgba(227,197,130,0.35)]'
-                        : 'border border-[#C8A45D]/65 bg-gradient-to-b from-[#1B2436] to-[#111827] text-[#F3DC9F] hover:border-[#F3DC9F] shadow-[0_2px_10px_rgba(0,0,0,0.45)]'
-                    }`}
+                    onClick={() => setScrubberOpen(false)}
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    aria-label="Close timeline scrubber"
                   >
-                    {isPlaying ? (
-                      <Pause className="h-3.5 w-3.5 shrink-0" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5 shrink-0 fill-[#F3DC9F]/25" />
-                    )}
-                    <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
-                  </button>
-
-                  <button
-                    id="timeline-direction-toggle"
-                    type="button"
-                    onClick={onToggleReverse}
-                    title="Toggle Forward / Reverse Time-Lapse"
-                    className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold whitespace-nowrap transition cursor-pointer ${
-                      playbackReverse
-                        ? 'border-rose-500/65 bg-rose-500/20 text-rose-200'
-                        : 'border-slate-700/85 bg-[#0E1422] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
-                    }`}
-                  >
-                    {playbackReverse ? (
-                      <>
-                        <Rewind className="h-3 w-3 shrink-0" />
-                        <span
-                          className={
-                            isSidebarCollapsed ? 'inline' : 'hidden min-[1380px]:inline'
-                          }
-                        >
-                          REV
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        <FastForward className="h-3 w-3 shrink-0" />
-                        <span
-                          className={
-                            isSidebarCollapsed ? 'inline' : 'hidden min-[1380px]:inline'
-                          }
-                        >
-                          FWD
-                        </span>
-                      </>
-                    )}
-                  </button>
-
-                  <div
-                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#06090F] p-0.5 font-mono-tabular text-[10px] whitespace-nowrap"
-                    role="group"
-                    aria-label="Playback speed selector"
-                  >
-                    {([1, 7, 30] as PlaybackSpeedDaysPerSec[]).map((spd) => (
-                      <button
-                        key={spd}
-                        id={`speed-${spd}d`}
-                        type="button"
-                        onClick={() => onChangeSpeed(spd)}
-                        title={`${playbackReverse ? '-' : '+'}${spd} days/sec`}
-                        className={`rounded px-1.5 xl:px-2 py-0.5 transition cursor-pointer ${
-                          playbackSpeed === spd
-                            ? 'bg-[#C8A45D]/30 text-[#F3DC9F] font-bold shadow-[inset_0_0_0_1px_rgba(227,197,130,0.35)]'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {spd}d/s
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="hidden md:block h-4 w-[1px] bg-slate-800 mx-0.5 shrink-0" />
-
-                  <div className="flex items-center gap-1 shrink-0 flex-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => stepByMs(-7 * MS_PER_DAY)}
-                      title="Step Back 7 Days"
-                      className={`${
-                        isSidebarCollapsed
-                          ? 'hidden md:flex'
-                          : 'hidden min-[1500px]:flex'
-                      } h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer`}
-                    >
-                      -7D
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => stepByMs(-MS_PER_DAY)}
-                      title="Step Back 1 Day"
-                      className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 xl:px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
-                    >
-                      -1D
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => stepByMs(MS_PER_DAY)}
-                      title="Step Forward 1 Day"
-                      className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 xl:px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
-                    >
-                      +1D
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => stepByMs(7 * MS_PER_DAY)}
-                      title="Step Forward 7 Days"
-                      className={`${
-                        isSidebarCollapsed
-                          ? 'hidden md:flex'
-                          : 'hidden min-[1500px]:flex'
-                      } h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer`}
-                    >
-                      +7D
-                    </button>
-                  </div>
-
-                  <button
-                    id="timeline-reset-now"
-                    type="button"
-                    onClick={() => onJumpToDate(new Date(referenceNow.getTime()))}
-                    title="Reset to Live Current UTC Epoch"
-                    className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-bold whitespace-nowrap transition cursor-pointer ${
-                      Math.abs(deltaDaysFromNow) < 0.05
-                        ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                        : 'border-[#C8A45D]/50 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F]'
-                    }`}
-                  >
-                    <RotateCcw className="h-3 w-3 shrink-0" />
-                    <span
-                      className={
-                        isSidebarCollapsed ? 'inline' : 'hidden min-[1380px]:inline'
-                      }
-                    >
-                      NOW
-                    </span>
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
 
-              {/* Row 2 (h-7): Full-Width Continuous ±5Y (10-Year) Horological Timeline Scrubber + Year Ticks + Bookmark Pins */}
-              <div className="mt-1.5 flex h-7 items-start gap-2.5">
-                <span className="shrink-0 pt-0.5 font-mono-tabular text-[9.5px] font-semibold text-slate-400">
+              <div className="flex items-start gap-3">
+                <span className="shrink-0 pt-1.5 font-mono-tabular text-[10.5px] font-semibold text-slate-300">
                   {new Date(minMs).getUTCFullYear()}
                 </span>
 
-                <div className="relative flex-1 pt-0.5 pb-3.5">
-                  <input
-                    id="five-year-scrubber-slider"
-                    type="range"
-                    min={minMs}
-                    max={maxMs}
-                    step={MS_PER_HOUR}
-                    value={clampedMs}
-                    onChange={(e) => onJumpToDate(new Date(Number(e.target.value)))}
-                    aria-label="Continuous 10-year ephemeris timeline slider"
-                    className="astrolabe-scrubber relative z-10 block w-full"
-                  />
+                <div className="relative flex-1">
+                  {/* Spacious 28px track lane so the 24px brass slider thumb never collides with ticks or header */}
+                  <div className="relative flex h-7 items-center">
+                    <input
+                      id="five-year-scrubber-slider"
+                      type="range"
+                      min={minMs}
+                      max={maxMs}
+                      step={MS_PER_HOUR}
+                      value={clampedMs}
+                      onChange={(e) => onJumpToDate(new Date(Number(e.target.value)))}
+                      aria-label="Continuous 10-year ephemeris timeline slider"
+                      className="astrolabe-scrubber relative z-10 m-0 block w-full"
+                    />
 
-                  {/* Permanent Horological Year Ticks, Quarterly Minor Ticks & Clickable Macro Bookmark Diamonds */}
-                  <div className="absolute inset-x-0 top-3.5 h-3.5">
-                    {monthMinorTicks.map((pct, idx) => (
-                      <span
-                        key={idx}
-                        style={{ left: `${pct}%` }}
-                        className="pointer-events-none absolute top-0.5 h-1 w-[1px] bg-slate-700/65"
-                      />
-                    ))}
-                    {yearTicks.map((yt) => (
-                      <div
-                        key={yt.year}
-                        style={{ left: `${yt.pct}%` }}
-                        className="pointer-events-none absolute top-0 -translate-x-1/2 flex flex-col items-center"
-                      >
-                        <span className="h-1.5 w-[1px] bg-[#C8A45D]/60" />
-                        <span className="font-mono-tabular text-[8.5px] leading-none text-slate-500">
-                          &apos;{String(yt.year).slice(-2)}
-                        </span>
-                      </div>
-                    ))}
                     {bookmarks.map((bm) => {
                       const pct = ((bm.date.getTime() - minMs) / (maxMs - minMs)) * 100;
                       return (
@@ -4800,31 +4603,349 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                           style={{ left: `${pct}%` }}
                           title={`${bm.date.toISOString().slice(0, 10)} — ${bm.shortLabel} (${bm.regimeTag})`}
                           aria-label={`Jump to ${bm.shortLabel}`}
-                          className="absolute -translate-x-1/2 -top-1.5 z-20 h-2 w-2 rotate-45 border border-[#07090E] bg-[#F3DC9F] hover:scale-150 hover:bg-white shadow-[0_0_6px_rgba(243,220,159,0.75)] transition-transform cursor-pointer"
+                          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-20 h-2.5 w-2.5 rotate-45 border border-[#07090E] bg-[#F3DC9F] hover:scale-150 hover:bg-white shadow-[0_0_8px_rgba(243,220,159,0.8)] transition-transform cursor-pointer"
                         />
                       );
                     })}
                   </div>
+
+                  {/* Graduated Horological Year & Quarter Ticks cleanly below the 24px thumb */}
+                  <div className="relative mt-0.5 h-4">
+                    {monthMinorTicks.map((pct, idx) => (
+                      <span
+                        key={idx}
+                        style={{ left: `${pct}%` }}
+                        className="pointer-events-none absolute top-0 h-1.5 w-[1px] bg-slate-700/75"
+                      />
+                    ))}
+                    {yearTicks.map((yt) => (
+                      <div
+                        key={yt.year}
+                        style={{ left: `${yt.pct}%` }}
+                        className="pointer-events-none absolute top-0 -translate-x-1/2 flex flex-col items-center"
+                      >
+                        <span className="h-2 w-[1px] bg-[#C8A45D]/70" />
+                        <span className="mt-0.5 font-mono-tabular text-[9.5px] leading-none text-slate-400">
+                          &apos;{String(yt.year).slice(-2)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
-                <span className="shrink-0 pt-0.5 font-mono-tabular text-[9.5px] font-semibold text-slate-400">
+                <span className="shrink-0 pt-1.5 font-mono-tabular text-[10.5px] font-semibold text-slate-300">
                   {new Date(maxMs).getUTCFullYear()}
                 </span>
               </div>
             </div>
+          )}
 
-            {/* Vertical Separator between Temporal Controls and Stacked Hierarchy / Optics Controls */}
+          {/* MAIN FLUSH SINGLE-LINE TEMPORAL & SCENE CONTROLS BEZEL (bottom-0, zero gap, 1 clean row) */}
+          <div className="flex max-w-full items-center gap-2.5 overflow-x-auto rounded-t-xl border-x border-t border-[#C8A45D]/45 bg-gradient-to-b from-[#111827]/96 via-[#0A0E18]/96 to-[#070A12]/97 px-3 sm:px-3.5 py-1.5 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.86),inset_0_1px_0_rgba(243,220,159,0.2)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {/* LEFT SECTION: Temporal Controls (Epoch Readout + Transport Deck + Scrubber Icon Toggle) */}
+            <div className="flex items-center gap-2.5 xl:gap-3.5 shrink-0 flex-nowrap">
+              {/* Active Astrolabe Date & Precision Picker Trigger */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  id="toggle-temporal-expand-btn"
+                  type="button"
+                  onClick={() => {
+                    setTemporalExpanded((open) => {
+                      const next = !open;
+                      if (next) {
+                        setHierarchyExpanded(false);
+                        setOpticsMenuOpen(false);
+                        setScrubberOpen(false);
+                      }
+                      return next;
+                    });
+                  }}
+                  aria-expanded={temporalExpanded}
+                  title="Open Precision UTC Date Picker & Tactical Step Grid"
+                  className={`group flex h-7 items-center gap-1.5 rounded-md border px-2 text-left transition cursor-pointer ${
+                    temporalExpanded
+                      ? 'border-[#F3DC9F]/80 bg-[#151E30] shadow-[0_0_12px_rgba(227,197,130,0.2)]'
+                      : 'border-[#C8A45D]/40 bg-[#0D1322]/90 hover:border-[#F3DC9F]/70 hover:bg-[#131B2E]'
+                  }`}
+                >
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-[#E3C582]" />
+                  <span className="font-mono-tabular text-[12.5px] xl:text-[13.5px] leading-none font-bold tracking-wide text-[#FFF3D6] whitespace-nowrap">
+                    {snapshot.date.toISOString().replace('T', ' ').slice(0, 16)} UTC
+                  </span>
+                  {temporalExpanded ? (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#F3DC9F]" />
+                  ) : (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]/85 group-hover:text-[#F3DC9F]" />
+                  )}
+                </button>
+
+                <span
+                  title={
+                    Math.abs(deltaDaysFromNow) < 0.05
+                      ? 'Live Real-Time Epoch'
+                      : `${deltaDaysFromNow > 0 ? '+' : ''}${deltaDaysFromNow.toFixed(1)} days vs Now`
+                  }
+                  className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono-tabular text-[9.5px] leading-none font-bold tracking-wide ${
+                    Math.abs(deltaDaysFromNow) < 0.05
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                      : 'border-[#C8A45D]/45 bg-[#C8A45D]/15 text-[#F3DC9F]'
+                  }`}
+                >
+                  {formatCompactOffset(deltaDaysFromNow)}
+                </span>
+
+                <span
+                  className={`${
+                    isSidebarCollapsed
+                      ? 'hidden xl:inline'
+                      : 'hidden min-[1660px]:inline'
+                  } font-mono-tabular text-[10px] leading-none text-slate-400 whitespace-nowrap`}
+                >
+                  JD {snapshot.julianDay.toFixed(2)}
+                </span>
+              </div>
+
+              {/* Tactile Pro Transport Controls */}
+              <div className="flex items-center gap-1 xl:gap-1.5 shrink-0 flex-nowrap">
+                <button
+                  id="timeline-play-toggle"
+                  type="button"
+                  onClick={onTogglePlay}
+                  title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
+                  className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 font-mono-tabular text-[10.5px] font-bold tracking-wider whitespace-nowrap transition cursor-pointer ${
+                    isPlaying
+                      ? 'border border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_12px_rgba(227,197,130,0.35)]'
+                      : 'border border-[#C8A45D]/65 bg-gradient-to-b from-[#1B2436] to-[#111827] text-[#F3DC9F] hover:border-[#F3DC9F] shadow-[0_2px_10px_rgba(0,0,0,0.45)]'
+                  }`}
+                >
+                  {isPlaying ? (
+                    <Pause className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 shrink-0 fill-[#F3DC9F]/25" />
+                  )}
+                  <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
+                </button>
+
+                <button
+                  id="timeline-direction-toggle"
+                  type="button"
+                  onClick={onToggleReverse}
+                  title="Toggle Forward / Reverse Time-Lapse"
+                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold whitespace-nowrap transition cursor-pointer ${
+                    playbackReverse
+                      ? 'border-rose-500/65 bg-rose-500/20 text-rose-200'
+                      : 'border-slate-700/85 bg-[#0E1422] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
+                  }`}
+                >
+                  {playbackReverse ? (
+                    <>
+                      <Rewind className="h-3 w-3 shrink-0" />
+                      <span
+                        className={
+                          isSidebarCollapsed ? 'inline' : 'hidden min-[1420px]:inline'
+                        }
+                      >
+                        REV
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <FastForward className="h-3 w-3 shrink-0" />
+                      <span
+                        className={
+                          isSidebarCollapsed ? 'inline' : 'hidden min-[1420px]:inline'
+                        }
+                      >
+                        FWD
+                      </span>
+                    </>
+                  )}
+                </button>
+
+                <div
+                  className="flex h-7 items-center rounded-md border border-slate-800 bg-[#06090F] p-0.5 font-mono-tabular text-[10px] whitespace-nowrap"
+                  role="group"
+                  aria-label="Playback speed selector"
+                >
+                  {([1, 7, 30] as PlaybackSpeedDaysPerSec[]).map((spd) => (
+                    <button
+                      key={spd}
+                      id={`speed-${spd}d`}
+                      type="button"
+                      onClick={() => onChangeSpeed(spd)}
+                      title={`${playbackReverse ? '-' : '+'}${spd} days/sec`}
+                      className={`rounded px-1.5 xl:px-2 py-0.5 transition cursor-pointer ${
+                        playbackSpeed === spd
+                          ? 'bg-[#C8A45D]/30 text-[#F3DC9F] font-bold shadow-[inset_0_0_0_1px_rgba(227,197,130,0.35)]'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {spd}d/s
+                    </button>
+                  ))}
+                </div>
+
+                <div className="hidden md:block h-4 w-[1px] bg-slate-800 mx-0.5 shrink-0" />
+
+                <div className="flex items-center gap-1 shrink-0 flex-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => stepByMs(-7 * MS_PER_DAY)}
+                    title="Step Back 7 Days"
+                    className={`${
+                      isSidebarCollapsed
+                        ? 'hidden md:flex'
+                        : 'hidden min-[1540px]:flex'
+                    } h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer`}
+                  >
+                    -7D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepByMs(-MS_PER_DAY)}
+                    title="Step Back 1 Day"
+                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 xl:px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
+                  >
+                    -1D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepByMs(MS_PER_DAY)}
+                    title="Step Forward 1 Day"
+                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 xl:px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
+                  >
+                    +1D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepByMs(7 * MS_PER_DAY)}
+                    title="Step Forward 7 Days"
+                    className={`${
+                      isSidebarCollapsed
+                        ? 'hidden md:flex'
+                        : 'hidden min-[1540px]:flex'
+                    } h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer`}
+                  >
+                    +7D
+                  </button>
+                </div>
+
+                <button
+                  id="timeline-reset-now"
+                  type="button"
+                  onClick={() => onJumpToDate(new Date(referenceNow.getTime()))}
+                  title="Reset to Live Current UTC Epoch"
+                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-bold whitespace-nowrap transition cursor-pointer ${
+                    Math.abs(deltaDaysFromNow) < 0.05
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                      : 'border-[#C8A45D]/50 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F]'
+                  }`}
+                >
+                  <RotateCcw className="h-3 w-3 shrink-0" />
+                  <span
+                    className={
+                      isSidebarCollapsed ? 'inline' : 'hidden min-[1420px]:inline'
+                    }
+                  >
+                    NOW
+                  </span>
+                </button>
+
+                {/* On-Demand ±5Y Timeline Slider Toggle Icon Button */}
+                <button
+                  id="toggle-timeline-scrubber-btn"
+                  type="button"
+                  onClick={() => {
+                    setScrubberOpen((open) => {
+                      const next = !open;
+                      if (next) {
+                        setTemporalExpanded(false);
+                        setHierarchyExpanded(false);
+                        setOpticsMenuOpen(false);
+                      }
+                      return next;
+                    });
+                  }}
+                  aria-expanded={scrubberOpen}
+                  aria-label="Toggle ±5Y Timeline Slider"
+                  title={
+                    scrubberOpen
+                      ? 'Hide ±5Y Timeline Slider'
+                      : 'Show ±5Y Timeline Slider'
+                  }
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition cursor-pointer ${
+                    scrubberOpen
+                      ? 'border-[#F3DC9F]/80 bg-[#151E30] text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.22)]'
+                      : 'border-slate-800 bg-[#0D1320] text-[#E3C582] hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
+                  }`}
+                >
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    className="h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <line
+                      x1="1.5"
+                      y1="7"
+                      x2="14.5"
+                      y2="7"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      opacity="0.65"
+                    />
+                    <line
+                      x1="3"
+                      y1="11"
+                      x2="3"
+                      y2="13"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      strokeLinecap="round"
+                      opacity="0.55"
+                    />
+                    <line
+                      x1="8"
+                      y1="11"
+                      x2="8"
+                      y2="13"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      strokeLinecap="round"
+                      opacity="0.55"
+                    />
+                    <line
+                      x1="13"
+                      y1="11"
+                      x2="13"
+                      y2="13"
+                      stroke="currentColor"
+                      strokeWidth="1.2"
+                      strokeLinecap="round"
+                      opacity="0.55"
+                    />
+                    <rect
+                      x="8.2"
+                      y="2.5"
+                      width="3.2"
+                      height="9"
+                      rx="0.8"
+                      fill="currentColor"
+                    />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            {/* Vertical Brass Separator between Temporal Controls and Scene Controls */}
             <div
               aria-hidden="true"
-              className="hidden sm:block w-[1px] self-stretch bg-gradient-to-b from-[#C8A45D]/10 via-[#C8A45D]/35 to-[#C8A45D]/10 my-1.5"
-            />
-            <div
-              aria-hidden="true"
-              className="sm:hidden h-[1px] w-full bg-[#C8A45D]/20"
+              className="h-5 w-[1px] shrink-0 bg-gradient-to-b from-[#C8A45D]/15 via-[#C8A45D]/45 to-[#C8A45D]/15"
             />
 
-            {/* Stacked Scene Controls Column: Hierarchy on top of Optics (exact h-7 + gap-1.5 + h-7 = 2-row match) */}
-            <div className="flex sm:flex-col justify-between gap-1.5 px-2.5 py-1.5 shrink-0 sm:w-[158px]">
+            {/* RIGHT SECTION: Full-Text Hierarchy Button (zero ellipsis) + Icon-Only Optics Button */}
+            <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
               <button
                 id="influence-hierarchy-dropdown-btn"
                 type="button"
@@ -4834,49 +4955,53 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     if (next) {
                       setOpticsMenuOpen(false);
                       setTemporalExpanded(false);
+                      setScrubberOpen(false);
                     }
                     return next;
                   });
                 }}
                 aria-expanded={hierarchyExpanded}
                 title="Toggle Influence Hierarchy Layers"
-                className={`flex h-7 flex-1 sm:flex-none sm:w-full items-center justify-between gap-1.5 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
+                className={`flex h-7 shrink-0 items-center gap-2 rounded-md border px-2.5 font-mono-tabular text-[10.5px] font-semibold whitespace-nowrap transition cursor-pointer ${
                   hierarchyExpanded
                     ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.18)]'
                     : !allScalesActive
                       ? 'border-[#C8A45D]/60 bg-[#C8A45D]/15 text-[#F3DC9F]'
-                      : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
+                      : 'border-slate-800 bg-[#0D1320] text-slate-200 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
                 }`}
               >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <Layers className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]" />
-                  <span className="truncate">Hierarchy</span>
+                <Layers className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]" />
+                <span>Hierarchy</span>
+                <span
+                  className={`rounded px-1.5 py-[1px] text-[9px] whitespace-nowrap ${
+                    !allScalesActive
+                      ? 'bg-[#C8A45D]/30 text-[#FFF3D6]'
+                      : 'bg-[#070A12] text-slate-400'
+                  }`}
+                >
+                  {!allScalesActive
+                    ? (() => {
+                        const activeList = (
+                          ['GRAND', 'CYCLICAL', 'SWING', 'DAILY'] as InfluenceScale[]
+                        ).filter((s) => activeScales[s]);
+                        if (activeList.length === 1) {
+                          const labelMap: Record<InfluenceScale, string> = {
+                            GRAND: 'Grand',
+                            CYCLICAL: 'Cyclical',
+                            SWING: 'Swing',
+                            DAILY: 'Daily',
+                          };
+                          return labelMap[activeList[0]];
+                        }
+                        return `${activeList.length} / 4`;
+                      })()
+                    : 'All 4'}
                 </span>
-                <span className="flex items-center gap-1 shrink-0">
-                  <span
-                    className={`rounded px-1.5 py-[0.5px] text-[8.5px] ${
-                      !allScalesActive
-                        ? 'bg-[#C8A45D]/30 text-[#FFF3D6]'
-                        : 'bg-[#070A12] text-slate-400'
-                    }`}
-                  >
-                    {!allScalesActive
-                      ? (() => {
-                          const activeList = (
-                            ['GRAND', 'CYCLICAL', 'SWING', 'DAILY'] as InfluenceScale[]
-                          ).filter((s) => activeScales[s]);
-                          return activeList.length <= 2
-                            ? activeList.map((s) => s.slice(0, 3)).join('+')
-                            : `${activeList.length}/4`;
-                        })()
-                      : 'All 4'}
-                  </span>
-                  {hierarchyExpanded ? (
-                    <ChevronDown className="h-3 w-3 text-[#F3DC9F]" />
-                  ) : (
-                    <ChevronUp className="h-3 w-3 text-slate-400" />
-                  )}
-                </span>
+                {hierarchyExpanded ? (
+                  <ChevronDown className="h-3 w-3 shrink-0 text-[#F3DC9F]" />
+                ) : (
+                  <ChevronUp className="h-3 w-3 shrink-0 text-slate-400" />
+                )}
               </button>
 
               <button
@@ -4888,33 +5013,21 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     if (next) {
                       setHierarchyExpanded(false);
                       setTemporalExpanded(false);
+                      setScrubberOpen(false);
                     }
                     return next;
                   });
                 }}
                 aria-expanded={opticsMenuOpen}
-                aria-label="3D Astrolabe Optics, Camera View & HUD Settings"
-                title="View, HUD & 3D Astrolabe Optics"
-                className={`relative flex h-7 flex-1 sm:flex-none sm:w-full items-center justify-between gap-1.5 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold transition cursor-pointer ${
+                aria-label={`View, HUD & 3D Astrolabe Optics (${viewMode === 'GEOCENTRIC' ? 'Geocentric' : 'Heliocentric'})`}
+                title={`View, HUD & 3D Astrolabe Optics (${viewMode === 'GEOCENTRIC' ? 'Geocentric' : 'Heliocentric'})`}
+                className={`relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md border transition cursor-pointer ${
                   opticsMenuOpen
                     ? 'border-[#F3DC9F]/80 bg-[#131B2C] text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.18)]'
                     : 'border-slate-800 bg-[#0D1320] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F]'
                 }`}
               >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]" />
-                  <span className="truncate">Optics</span>
-                </span>
-                <span className="flex items-center gap-1 shrink-0">
-                  <span className="rounded bg-[#070A12] px-1.5 py-[0.5px] text-[8.5px] text-slate-400">
-                    {viewMode === 'GEOCENTRIC' ? 'Geo' : 'Helio'}
-                  </span>
-                  {opticsMenuOpen ? (
-                    <ChevronDown className="h-3 w-3 text-[#F3DC9F]" />
-                  ) : (
-                    <ChevronUp className="h-3 w-3 text-slate-400" />
-                  )}
-                </span>
+                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]" />
                 {hasCustomOptics && (
                   <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-[#07090E]" />
                 )}
