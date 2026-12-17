@@ -5,6 +5,8 @@ import {
   CalendarClock,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Compass,
@@ -4075,7 +4077,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
           aria-label="Astrolabe Temporal Transport, Hierarchy, and Optics Bar"
           className="pointer-events-auto relative w-full sm:w-[776px] max-w-full"
         >
-          {/* UPWARD POPOVER 1: Unified Temporal Command Deck (Time-Lapse Transport + Direct UTC Picker + 8-Button Stepper + ±5Y Scrubber) */}
+          {/* UPWARD POPOVER 1: Unified Temporal Command Deck (Time-Lapse Transport + Quantum ‹/› Stepper + Direct UTC Picker + ±5Y Scrubber) */}
           {temporalExpanded && (
             <div
               role="region"
@@ -4122,8 +4124,8 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 </div>
               </div>
 
-              {/* Row 1: Fixed-Width Time-Lapse Transport (Left) + Fixed-Width Direct UTC Input (Right) */}
-              <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+              {/* Row 1: Fixed-Width Time-Lapse Transport + ‹/› Quantum Step (Left) + Fixed-Width Direct UTC Input (Right) */}
+              <div className="flex flex-wrap md:flex-nowrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     id="timeline-play-toggle"
@@ -4171,7 +4173,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                   <div
                     className="flex h-7 items-center rounded-md border border-slate-800 bg-[#06090F] p-0.5 font-mono-tabular text-[10px] whitespace-nowrap"
                     role="group"
-                    aria-label="Playback speed selector"
+                    aria-label="Playback speed and step quantum selector"
                   >
                     {([1, 7, 30] as PlaybackSpeedDaysPerSec[]).map((spd) => (
                       <button
@@ -4179,7 +4181,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                         id={`speed-${spd}d`}
                         type="button"
                         onClick={() => onChangeSpeed(spd)}
-                        title={`${playbackReverse ? '-' : '+'}${spd} days/sec`}
+                        title={`${playbackReverse ? '-' : '+'}${spd} days/sec (also sets ±${spd}d step quantum)`}
                         className={`w-[52px] rounded py-0.5 text-center font-semibold transition cursor-pointer ${
                           playbackSpeed === spd
                             ? 'bg-[#C8A45D]/30 text-[#F3DC9F] shadow-[inset_0_0_0_1px_rgba(227,197,130,0.35)]'
@@ -4189,6 +4191,37 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                         {spd}d/s
                       </button>
                     ))}
+                  </div>
+
+                  <div
+                    className="flex h-7 items-center overflow-hidden rounded-md border border-slate-700/85 bg-[#0E1422] shrink-0"
+                    role="group"
+                    aria-label={`Step backward or forward by ${playbackSpeed} days`}
+                  >
+                    <button
+                      id="step-quantum-back"
+                      type="button"
+                      onClick={() => stepByMs(-playbackSpeed * MS_PER_DAY)}
+                      title={`Step backward ${playbackSpeed} ${playbackSpeed === 1 ? 'day' : 'days'} (-${playbackSpeed}d)`}
+                      aria-label={`Step backward ${playbackSpeed} days`}
+                      className="flex h-full w-7 items-center justify-center text-slate-300 hover:bg-[#C8A45D]/20 hover:text-[#F3DC9F] transition cursor-pointer"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-[1px] bg-slate-700/80"
+                    />
+                    <button
+                      id="step-quantum-fwd"
+                      type="button"
+                      onClick={() => stepByMs(playbackSpeed * MS_PER_DAY)}
+                      title={`Step forward ${playbackSpeed} ${playbackSpeed === 1 ? 'day' : 'days'} (+${playbackSpeed}d)`}
+                      aria-label={`Step forward ${playbackSpeed} days`}
+                      className="flex h-full w-7 items-center justify-center text-slate-300 hover:bg-[#C8A45D]/20 hover:text-[#F3DC9F] transition cursor-pointer"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                    </button>
                   </div>
                 </div>
 
@@ -4216,37 +4249,13 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                 </label>
               </div>
 
-              {/* Row 2: Unified 8-Button Tactical Stepper (±1H · ±1D · ±1W · ±1M) */}
-              <div className="mt-2 grid grid-cols-8 gap-1 font-mono-tabular text-[10px]">
-                {[
-                  { id: 'step-m1m', label: '-1M', ms: -30 * MS_PER_DAY },
-                  { id: 'step-m1w', label: '-1W', ms: -7 * MS_PER_DAY },
-                  { id: 'step-m1d', label: '-1D', ms: -1 * MS_PER_DAY },
-                  { id: 'step-m1h', label: '-1H', ms: -1 * MS_PER_HOUR },
-                  { id: 'step-p1h', label: '+1H', ms: 1 * MS_PER_HOUR },
-                  { id: 'step-p1d', label: '+1D', ms: 1 * MS_PER_DAY },
-                  { id: 'step-p1w', label: '+1W', ms: 7 * MS_PER_DAY },
-                  { id: 'step-p1m', label: '+1M', ms: 30 * MS_PER_DAY },
-                ].map((btn) => (
-                  <button
-                    key={btn.id}
-                    id={btn.id}
-                    type="button"
-                    onClick={() => stepByMs(btn.ms)}
-                    className="flex h-7 items-center justify-center rounded border border-slate-800 bg-[#0D1320] font-medium text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] transition cursor-pointer"
-                  >
-                    {btn.label}
-                  </button>
-                ))}
-              </div>
-
               {/* Subtle Horizontal Brass/Slate Divider */}
               <div
                 aria-hidden="true"
                 className="my-2.5 h-[1px] w-full bg-gradient-to-r from-slate-800/50 via-[#C8A45D]/30 to-slate-800/50"
               />
 
-              {/* Row 3: Full-Width ±5Y (10-Year) Continuous Ephemeris Timeline Scrubber */}
+              {/* Row 2: Full-Width ±5Y (10-Year) Continuous Ephemeris Timeline Scrubber */}
               <div>
                 <div className="mb-1 flex items-center justify-between font-mono-tabular text-[9.5px] text-slate-400">
                   <span className="uppercase tracking-wider text-slate-300">
