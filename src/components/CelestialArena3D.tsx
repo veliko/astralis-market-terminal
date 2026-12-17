@@ -4793,131 +4793,149 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
 
           {/* MAIN FLUSH SINGLE-LINE TEMPORAL & SCENE CONTROLS BEZEL (bottom-0, zero gap, 1 clean row) */}
           <div className="flex max-w-full items-center gap-2.5 overflow-x-auto rounded-t-xl border-x border-t border-[#C8A45D]/45 bg-gradient-to-b from-[#111827]/96 via-[#0A0E18]/96 to-[#070A12]/97 px-3 sm:px-3.5 py-1.5 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.86),inset_0_1px_0_rgba(243,220,159,0.2)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {/* LEFT SECTION: [ NOW · UTC Date · PLAY ] + [ LIVE · JD ] */}
-            <div className="flex items-center gap-2 shrink-0 flex-nowrap">
-              {/* Interactive Temporal Buttons: NOW -> UTC Date -> PLAY Popup Menu */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  id="timeline-reset-now"
-                  type="button"
-                  onClick={() => {
-                    if (isPlaying) onTogglePlay();
-                    if (playbackReverse) onToggleReverse();
-                    onJumpToDate(new Date(referenceNow.getTime()));
-                  }}
-                  title="Reset Playback & Jump to Live Current UTC Epoch"
-                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-bold whitespace-nowrap transition cursor-pointer ${
-                    Math.abs(deltaDaysFromNow) < 0.05 && !isPlaying
-                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                      : 'border-[#C8A45D]/50 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F]'
-                  }`}
-                >
-                  <RotateCcw className="h-3 w-3 shrink-0" />
-                  <span>NOW</span>
-                </button>
+            {/* LEFT SECTION: [ Unified NOW / LIVE / Offset / JD Pill ] -> [ UTC Date ] -> [ PLAY ] */}
+            <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
+              {(() => {
+                const isAtLiveNow = Math.abs(deltaDaysFromNow) < 0.05 && !isPlaying;
+                const offsetText =
+                  Math.abs(deltaDaysFromNow) < 0.05
+                    ? '0.0d'
+                    : formatCompactOffset(deltaDaysFromNow);
+                return (
+                  <button
+                    id="timeline-reset-now"
+                    type="button"
+                    onClick={() => {
+                      if (isPlaying) onTogglePlay();
+                      if (playbackReverse) onToggleReverse();
+                      onJumpToDate(new Date(referenceNow.getTime()));
+                    }}
+                    title={
+                      isAtLiveNow
+                        ? `Live Real-Time UTC Epoch · Julian Day ${snapshot.julianDay.toFixed(4)} (click to re-sync to NOW)`
+                        : `Offset ${deltaDaysFromNow >= 0 ? '+' : ''}${deltaDaysFromNow.toFixed(1)} days vs Live · Julian Day ${snapshot.julianDay.toFixed(4)} — Click to reset to NOW`
+                    }
+                    className={`group flex h-7 items-center gap-2 rounded-md border px-2.5 font-mono-tabular text-[10px] whitespace-nowrap transition cursor-pointer ${
+                      isAtLiveNow
+                        ? 'border-emerald-500/45 bg-emerald-950/35 text-emerald-200 hover:border-emerald-400/75 hover:bg-emerald-950/55'
+                        : 'border-[#C8A45D]/55 bg-[#101624] text-[#F3DC9F] hover:border-[#F3DC9F] hover:bg-[#151D30]'
+                    }`}
+                  >
+                    {isAtLiveNow ? (
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
+                        <span className="font-bold tracking-wider text-emerald-300">
+                          LIVE
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-1.5">
+                        <RotateCcw className="h-3 w-3 shrink-0 text-[#F3DC9F] transition-transform group-hover:-rotate-45" />
+                        <span className="font-bold tracking-wider text-[#F3DC9F]">
+                          NOW
+                        </span>
+                        <span className="rounded bg-[#C8A45D]/25 px-1.5 py-[1px] text-[9.5px] leading-none font-bold text-[#FFF3D6]">
+                          {offsetText}
+                        </span>
+                      </span>
+                    )}
 
-                <button
-                  id="toggle-temporal-expand-btn"
-                  type="button"
-                  onClick={() => {
-                    setTemporalExpanded((open) => {
-                      const next = !open;
-                      if (next) {
-                        setHierarchyExpanded(false);
-                        setOpticsMenuOpen(false);
-                        setPlayMenuOpen(false);
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-expanded={temporalExpanded}
-                  title="Open Precision UTC Date Picker & Tactical Step Grid"
-                  className={`group flex h-7 items-center gap-1.5 rounded-md border px-2 text-left transition cursor-pointer ${
-                    temporalExpanded
-                      ? 'border-[#F3DC9F]/80 bg-[#151E30] shadow-[0_0_12px_rgba(227,197,130,0.2)]'
-                      : 'border-[#C8A45D]/40 bg-[#0D1322]/90 hover:border-[#F3DC9F]/70 hover:bg-[#131B2E]'
-                  }`}
-                >
-                  <Clock className="h-3.5 w-3.5 shrink-0 text-[#E3C582]" />
-                  <span className="font-mono-tabular text-[12.5px] xl:text-[13.5px] leading-none font-bold tracking-wide text-[#FFF3D6] whitespace-nowrap">
-                    {snapshot.date.toISOString().replace('T', ' ').slice(0, 16)} UTC
-                  </span>
-                  {temporalExpanded ? (
-                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#F3DC9F]" />
-                  ) : (
-                    <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]/85 group-hover:text-[#F3DC9F]" />
-                  )}
-                </button>
+                    <span
+                      aria-hidden="true"
+                      className={`hidden md:block h-3.5 w-[1px] ${
+                        isAtLiveNow ? 'bg-emerald-500/25' : 'bg-[#C8A45D]/30'
+                      }`}
+                    />
 
-                {/* Play Popup Menu Button (next to the date indicator; opens combined Play + Timeline Slider popup) */}
-                <button
-                  id="toggle-play-menu-btn"
-                  type="button"
-                  onClick={() => {
-                    setPlayMenuOpen((open) => {
-                      const next = !open;
-                      if (next) {
-                        setTemporalExpanded(false);
-                        setHierarchyExpanded(false);
-                        setOpticsMenuOpen(false);
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-expanded={playMenuOpen}
-                  title="Open Time-Lapse Play Controls & ±5Y Timeline Slider"
-                  className={`flex h-7 items-center gap-1.5 rounded-md border px-2.5 font-mono-tabular text-[10.5px] font-bold tracking-wider whitespace-nowrap transition cursor-pointer ${
-                    isPlaying
-                      ? 'border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_12px_rgba(227,197,130,0.35)]'
-                      : playMenuOpen
-                        ? 'border-[#F3DC9F]/80 bg-[#151E30] text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.2)]'
-                        : 'border-[#C8A45D]/65 bg-gradient-to-b from-[#1B2436] to-[#111827] text-[#F3DC9F] hover:border-[#F3DC9F] shadow-[0_2px_10px_rgba(0,0,0,0.45)]'
-                  }`}
-                >
-                  {isPlaying ? (
-                    <Pause className="h-3.5 w-3.5 shrink-0" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5 shrink-0 fill-[#F3DC9F]/25" />
-                  )}
-                  <span>{isPlaying ? 'PLAYING' : 'PLAY'}</span>
-                  {isPlaying && (
-                    <span className="rounded bg-[#070A12]/70 px-1 py-[0.5px] text-[9px] font-semibold text-[#F3DC9F]">
-                      {playbackReverse ? '-' : '+'}
-                      {playbackSpeed}d/s
+                    <span
+                      className={`hidden md:inline text-[9.5px] leading-none font-normal ${
+                        isAtLiveNow
+                          ? 'text-emerald-200/70 group-hover:text-emerald-100'
+                          : 'text-slate-400 group-hover:text-slate-200'
+                      }`}
+                    >
+                      JD {snapshot.julianDay.toFixed(2)}
                     </span>
-                  )}
-                  {playMenuOpen ? (
-                    <ChevronDown className="h-3 w-3 shrink-0 text-[#F3DC9F]" />
-                  ) : (
-                    <ChevronUp className="h-3 w-3 shrink-0 text-[#C8A45D]/90" />
-                  )}
-                </button>
-              </div>
+                  </button>
+                );
+              })()}
 
-              {/* Epoch Status Indicators after the Play button: LIVE / Offset + Julian Day */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span
-                  title={
-                    Math.abs(deltaDaysFromNow) < 0.05
-                      ? 'Live Real-Time Epoch'
-                      : `${deltaDaysFromNow > 0 ? '+' : ''}${deltaDaysFromNow.toFixed(1)} days vs Now`
-                  }
-                  className={`shrink-0 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono-tabular text-[9.5px] leading-none font-bold tracking-wide ${
-                    Math.abs(deltaDaysFromNow) < 0.05
-                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-                      : 'border-[#C8A45D]/45 bg-[#C8A45D]/15 text-[#F3DC9F]'
-                  }`}
-                >
-                  {formatCompactOffset(deltaDaysFromNow)}
+              <button
+                id="toggle-temporal-expand-btn"
+                type="button"
+                onClick={() => {
+                  setTemporalExpanded((open) => {
+                    const next = !open;
+                    if (next) {
+                      setHierarchyExpanded(false);
+                      setOpticsMenuOpen(false);
+                      setPlayMenuOpen(false);
+                    }
+                    return next;
+                  });
+                }}
+                aria-expanded={temporalExpanded}
+                title="Open Precision UTC Date Picker & Tactical Step Grid"
+                className={`group flex h-7 items-center gap-1.5 rounded-md border px-2 text-left transition cursor-pointer ${
+                  temporalExpanded
+                    ? 'border-[#F3DC9F]/80 bg-[#151E30] shadow-[0_0_12px_rgba(227,197,130,0.2)]'
+                    : 'border-[#C8A45D]/40 bg-[#0D1322]/90 hover:border-[#F3DC9F]/70 hover:bg-[#131B2E]'
+                }`}
+              >
+                <Clock className="h-3.5 w-3.5 shrink-0 text-[#E3C582]" />
+                <span className="font-mono-tabular text-[12.5px] xl:text-[13.5px] leading-none font-bold tracking-wide text-[#FFF3D6] whitespace-nowrap">
+                  {snapshot.date.toISOString().replace('T', ' ').slice(0, 16)} UTC
                 </span>
+                {temporalExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#F3DC9F]" />
+                ) : (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-[#C8A45D]/85 group-hover:text-[#F3DC9F]" />
+                )}
+              </button>
 
-                <span
-                  title="Julian Day (JD) — continuous astronomical day count since 12:00 UTC on Jan 1, 4713 BC used by JPL / VSOP87 ephemeris calculations"
-                  className="hidden md:inline font-mono-tabular text-[10px] leading-none text-slate-400 whitespace-nowrap cursor-help"
-                >
-                  JD {snapshot.julianDay.toFixed(2)}
-                </span>
-              </div>
+              {/* Play Popup Menu Button (next to the date indicator; opens combined Play + Timeline Slider popup) */}
+              <button
+                id="toggle-play-menu-btn"
+                type="button"
+                onClick={() => {
+                  setPlayMenuOpen((open) => {
+                    const next = !open;
+                    if (next) {
+                      setTemporalExpanded(false);
+                      setHierarchyExpanded(false);
+                      setOpticsMenuOpen(false);
+                    }
+                    return next;
+                  });
+                }}
+                aria-expanded={playMenuOpen}
+                title="Open Time-Lapse Play Controls & ±5Y Timeline Slider"
+                className={`flex h-7 items-center gap-1.5 rounded-md border px-2.5 font-mono-tabular text-[10.5px] font-bold tracking-wider whitespace-nowrap transition cursor-pointer ${
+                  isPlaying
+                    ? 'border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_12px_rgba(227,197,130,0.35)]'
+                    : playMenuOpen
+                      ? 'border-[#F3DC9F]/80 bg-[#151E30] text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.2)]'
+                      : 'border-[#C8A45D]/65 bg-gradient-to-b from-[#1B2436] to-[#111827] text-[#F3DC9F] hover:border-[#F3DC9F] shadow-[0_2px_10px_rgba(0,0,0,0.45)]'
+                }`}
+              >
+                {isPlaying ? (
+                  <Pause className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Play className="h-3.5 w-3.5 shrink-0 fill-[#F3DC9F]/25" />
+                )}
+                <span>{isPlaying ? 'PLAYING' : 'PLAY'}</span>
+                {isPlaying && (
+                  <span className="rounded bg-[#070A12]/70 px-1 py-[0.5px] text-[9px] font-semibold text-[#F3DC9F]">
+                    {playbackReverse ? '-' : '+'}
+                    {playbackSpeed}d/s
+                  </span>
+                )}
+                {playMenuOpen ? (
+                  <ChevronDown className="h-3 w-3 shrink-0 text-[#F3DC9F]" />
+                ) : (
+                  <ChevronUp className="h-3 w-3 shrink-0 text-[#C8A45D]/90" />
+                )}
+              </button>
             </div>
 
             {/* Vertical Brass Separator between Temporal Controls and Scene Controls */}
