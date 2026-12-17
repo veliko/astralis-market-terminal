@@ -3201,6 +3201,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
   const [hierarchyExpanded, setHierarchyExpanded] = useState(false);
   const [temporalExpanded, setTemporalExpanded] = useState(false);
   const [scrubberOpen, setScrubberOpen] = useState(false);
+  const [playMenuOpen, setPlayMenuOpen] = useState(false);
   const [inputMode, setInputMode] = useState<PointerInputMode>('TRACKPAD');
   const [activeCameraView, setActiveCameraView] = useState<
     'PERSPECTIVE' | 'TOPDOWN' | 'FREE'
@@ -3275,9 +3276,16 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
     activeCameraView === 'TOPDOWN';
 
   useEffect(() => {
-    if (!opticsMenuOpen && !hierarchyExpanded && !temporalExpanded && !scrubberOpen) {
+    if (
+      !opticsMenuOpen &&
+      !hierarchyExpanded &&
+      !temporalExpanded &&
+      !scrubberOpen &&
+      !playMenuOpen
+    ) {
       return;
     }
+    let outsideTapStart: { x: number; y: number } | null = null;
     const onPointerDown = (e: PointerEvent) => {
       if (
         bottomDockRef.current &&
@@ -3287,7 +3295,20 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         setOpticsMenuOpen(false);
         setHierarchyExpanded(false);
         setTemporalExpanded(false);
+        outsideTapStart = { x: e.clientX, y: e.clientY };
+      } else {
+        outsideTapStart = null;
       }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (
+        outsideTapStart &&
+        Math.hypot(e.clientX - outsideTapStart.x, e.clientY - outsideTapStart.y) < 5
+      ) {
+        setPlayMenuOpen(false);
+        setScrubberOpen(false);
+      }
+      outsideTapStart = null;
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -3295,15 +3316,18 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
         setHierarchyExpanded(false);
         setTemporalExpanded(false);
         setScrubberOpen(false);
+        setPlayMenuOpen(false);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [opticsMenuOpen, hierarchyExpanded, temporalExpanded, scrubberOpen]);
+  }, [opticsMenuOpen, hierarchyExpanded, temporalExpanded, scrubberOpen, playMenuOpen]);
 
   const handleHoverBodyStart = useCallback((bodyId: BodyId) => {
     setHoveredTarget((prev) =>
@@ -4546,7 +4570,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             <div
               role="region"
               aria-label="10-Year Ephemeris Timeline Scrubber"
-              className="absolute bottom-full inset-x-0 mb-2 z-30 min-w-[min(100vw-24px,680px)] rounded-xl border border-[#C8A45D]/55 bg-[#090D16]/97 px-4 pt-2.5 pb-3.5 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.88)] animate-panel-tab-enter"
+              className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-30 w-[min(calc(100vw-24px),860px)] rounded-xl border border-[#C8A45D]/55 bg-[#090D16]/97 px-4 pt-2.5 pb-3.5 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.88)] animate-panel-tab-enter"
             >
               <div className="mb-2 flex items-center justify-between gap-3 font-mono-tabular text-[10px]">
                 <div className="flex items-center gap-2 min-w-0">
@@ -4640,11 +4664,156 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
             </div>
           )}
 
+          {/* UPWARD POPOVER 5: Grouped Play Controls Popup (Play/Pause, FWD/REV, Speeds, Day/Week Steppers) */}
+          {playMenuOpen && (
+            <div
+              role="region"
+              aria-label="Time-Lapse Playback Controls and Day Stepper"
+              className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-30 w-max max-w-[calc(100vw-24px)] rounded-xl border border-[#C8A45D]/55 bg-[#090D16]/97 px-3.5 py-2.5 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.88)] animate-panel-tab-enter"
+            >
+              <div className="mb-2 flex items-center justify-between gap-3 font-mono-tabular text-[10px]">
+                <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[#F3DC9F]">
+                  {isPlaying ? (
+                    <Pause className="h-3 w-3 text-amber-300" />
+                  ) : (
+                    <Play className="h-3 w-3 text-[#C8A45D]" />
+                  )}
+                  Time-Lapse Transport &amp; Stepper
+                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold ${
+                      isPlaying
+                        ? 'border-amber-400/60 bg-amber-500/20 text-[#FFF3D6]'
+                        : 'border-slate-800 bg-[#06090F] text-slate-400'
+                    }`}
+                  >
+                    {isPlaying ? 'PLAYING' : 'IDLE'} · {playbackReverse ? '-' : '+'}
+                    {playbackSpeed}d/s
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPlayMenuOpen(false)}
+                    className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    aria-label="Close playback controls popup"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+                <button
+                  id="timeline-play-toggle"
+                  type="button"
+                  onClick={onTogglePlay}
+                  title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
+                  className={`flex h-7 items-center gap-1.5 rounded-md px-3 font-mono-tabular text-[10.5px] font-bold tracking-wider whitespace-nowrap transition cursor-pointer ${
+                    isPlaying
+                      ? 'border border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_12px_rgba(227,197,130,0.35)]'
+                      : 'border border-[#C8A45D]/65 bg-gradient-to-b from-[#1B2436] to-[#111827] text-[#F3DC9F] hover:border-[#F3DC9F] shadow-[0_2px_10px_rgba(0,0,0,0.45)]'
+                  }`}
+                >
+                  {isPlaying ? (
+                    <Pause className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 shrink-0 fill-[#F3DC9F]/25" />
+                  )}
+                  <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
+                </button>
+
+                <button
+                  id="timeline-direction-toggle"
+                  type="button"
+                  onClick={onToggleReverse}
+                  title="Toggle Forward / Reverse Time-Lapse"
+                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold whitespace-nowrap transition cursor-pointer ${
+                    playbackReverse
+                      ? 'border-rose-500/65 bg-rose-500/20 text-rose-200'
+                      : 'border-slate-700/85 bg-[#0E1422] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
+                  }`}
+                >
+                  {playbackReverse ? (
+                    <>
+                      <Rewind className="h-3 w-3 shrink-0" />
+                      <span>REV</span>
+                    </>
+                  ) : (
+                    <>
+                      <FastForward className="h-3 w-3 shrink-0" />
+                      <span>FWD</span>
+                    </>
+                  )}
+                </button>
+
+                <div
+                  className="flex h-7 items-center rounded-md border border-slate-800 bg-[#06090F] p-0.5 font-mono-tabular text-[10px] whitespace-nowrap"
+                  role="group"
+                  aria-label="Playback speed selector"
+                >
+                  {([1, 7, 30] as PlaybackSpeedDaysPerSec[]).map((spd) => (
+                    <button
+                      key={spd}
+                      id={`speed-${spd}d`}
+                      type="button"
+                      onClick={() => onChangeSpeed(spd)}
+                      title={`${playbackReverse ? '-' : '+'}${spd} days/sec`}
+                      className={`rounded px-2 py-0.5 transition cursor-pointer ${
+                        playbackSpeed === spd
+                          ? 'bg-[#C8A45D]/30 text-[#F3DC9F] font-bold shadow-[inset_0_0_0_1px_rgba(227,197,130,0.35)]'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {spd}d/s
+                    </button>
+                  ))}
+                </div>
+
+                <div className="hidden sm:block h-4 w-[1px] bg-slate-800 mx-0.5 shrink-0" />
+
+                <div className="flex items-center gap-1 shrink-0 flex-nowrap">
+                  <button
+                    type="button"
+                    onClick={() => stepByMs(-7 * MS_PER_DAY)}
+                    title="Step Back 7 Days"
+                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
+                  >
+                    -7D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepByMs(-MS_PER_DAY)}
+                    title="Step Back 1 Day"
+                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
+                  >
+                    -1D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepByMs(MS_PER_DAY)}
+                    title="Step Forward 1 Day"
+                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
+                  >
+                    +1D
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => stepByMs(7 * MS_PER_DAY)}
+                    title="Step Forward 7 Days"
+                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
+                  >
+                    +7D
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* MAIN FLUSH SINGLE-LINE TEMPORAL & SCENE CONTROLS BEZEL (bottom-0, zero gap, 1 clean row) */}
           <div className="flex max-w-full items-center gap-2.5 overflow-x-auto rounded-t-xl border-x border-t border-[#C8A45D]/45 bg-gradient-to-b from-[#111827]/96 via-[#0A0E18]/96 to-[#070A12]/97 px-3 sm:px-3.5 py-1.5 backdrop-blur-xl shadow-[0_-14px_44px_rgba(0,0,0,0.86),inset_0_1px_0_rgba(243,220,159,0.2)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {/* LEFT SECTION: Temporal Controls (Epoch Readout + Transport Deck + Scrubber Icon Toggle) */}
-            <div className="flex items-center gap-2.5 xl:gap-3.5 shrink-0 flex-nowrap">
-              {/* Active Astrolabe Date & Precision Picker Trigger */}
+            {/* LEFT SECTION: Epoch Readout + [ Play Menu | Slider Popup | Now ] */}
+            <div className="flex items-center gap-2.5 shrink-0 flex-nowrap">
+              {/* Active Astrolabe Date & Precision Picker Trigger (untouched) */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   id="toggle-temporal-expand-btn"
@@ -4656,6 +4825,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                         setHierarchyExpanded(false);
                         setOpticsMenuOpen(false);
                         setScrubberOpen(false);
+                        setPlayMenuOpen(false);
                       }
                       return next;
                     });
@@ -4694,28 +4864,37 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                   {formatCompactOffset(deltaDaysFromNow)}
                 </span>
 
-                <span
-                  className={`${
-                    isSidebarCollapsed
-                      ? 'hidden xl:inline'
-                      : 'hidden min-[1660px]:inline'
-                  } font-mono-tabular text-[10px] leading-none text-slate-400 whitespace-nowrap`}
-                >
+                <span className="hidden md:inline font-mono-tabular text-[10px] leading-none text-slate-400 whitespace-nowrap">
                   JD {snapshot.julianDay.toFixed(2)}
                 </span>
               </div>
 
-              {/* Tactile Pro Transport Controls */}
-              <div className="flex items-center gap-1 xl:gap-1.5 shrink-0 flex-nowrap">
+              {/* Streamlined Temporal Actions: Play Menu Button · Slider Popup Button · Now Reset Button */}
+              <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
+                {/* 1. Play Menu Button (opens Play Controls Popup) */}
                 <button
-                  id="timeline-play-toggle"
+                  id="toggle-play-menu-btn"
                   type="button"
-                  onClick={onTogglePlay}
-                  title={isPlaying ? 'Pause Time-Lapse' : 'Start Time-Lapse'}
-                  className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 font-mono-tabular text-[10.5px] font-bold tracking-wider whitespace-nowrap transition cursor-pointer ${
+                  onClick={() => {
+                    setPlayMenuOpen((open) => {
+                      const next = !open;
+                      if (next) {
+                        setTemporalExpanded(false);
+                        setScrubberOpen(false);
+                        setHierarchyExpanded(false);
+                        setOpticsMenuOpen(false);
+                      }
+                      return next;
+                    });
+                  }}
+                  aria-expanded={playMenuOpen}
+                  title="Open Time-Lapse Play Controls & Day Stepper"
+                  className={`flex h-7 items-center gap-1.5 rounded-md border px-2.5 font-mono-tabular text-[10.5px] font-bold tracking-wider whitespace-nowrap transition cursor-pointer ${
                     isPlaying
-                      ? 'border border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_12px_rgba(227,197,130,0.35)]'
-                      : 'border border-[#C8A45D]/65 bg-gradient-to-b from-[#1B2436] to-[#111827] text-[#F3DC9F] hover:border-[#F3DC9F] shadow-[0_2px_10px_rgba(0,0,0,0.45)]'
+                      ? 'border-[#F3DC9F] bg-amber-500/30 text-[#FFF3D6] shadow-[0_0_12px_rgba(227,197,130,0.35)]'
+                      : playMenuOpen
+                        ? 'border-[#F3DC9F]/80 bg-[#151E30] text-[#F3DC9F] shadow-[0_0_12px_rgba(227,197,130,0.2)]'
+                        : 'border-[#C8A45D]/65 bg-gradient-to-b from-[#1B2436] to-[#111827] text-[#F3DC9F] hover:border-[#F3DC9F] shadow-[0_2px_10px_rgba(0,0,0,0.45)]'
                   }`}
                 >
                   {isPlaying ? (
@@ -4723,135 +4902,21 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                   ) : (
                     <Play className="h-3.5 w-3.5 shrink-0 fill-[#F3DC9F]/25" />
                   )}
-                  <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
-                </button>
-
-                <button
-                  id="timeline-direction-toggle"
-                  type="button"
-                  onClick={onToggleReverse}
-                  title="Toggle Forward / Reverse Time-Lapse"
-                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-semibold whitespace-nowrap transition cursor-pointer ${
-                    playbackReverse
-                      ? 'border-rose-500/65 bg-rose-500/20 text-rose-200'
-                      : 'border-slate-700/85 bg-[#0E1422] text-slate-300 hover:border-[#C8A45D]/50 hover:text-[#F3DC9F]'
-                  }`}
-                >
-                  {playbackReverse ? (
-                    <>
-                      <Rewind className="h-3 w-3 shrink-0" />
-                      <span
-                        className={
-                          isSidebarCollapsed ? 'inline' : 'hidden min-[1420px]:inline'
-                        }
-                      >
-                        REV
-                      </span>
-                    </>
+                  <span>{isPlaying ? 'PLAYING' : 'PLAY'}</span>
+                  {isPlaying && (
+                    <span className="rounded bg-[#070A12]/70 px-1 py-[0.5px] text-[9px] font-semibold text-[#F3DC9F]">
+                      {playbackReverse ? '-' : '+'}
+                      {playbackSpeed}d/s
+                    </span>
+                  )}
+                  {playMenuOpen ? (
+                    <ChevronDown className="h-3 w-3 shrink-0 text-[#F3DC9F]" />
                   ) : (
-                    <>
-                      <FastForward className="h-3 w-3 shrink-0" />
-                      <span
-                        className={
-                          isSidebarCollapsed ? 'inline' : 'hidden min-[1420px]:inline'
-                        }
-                      >
-                        FWD
-                      </span>
-                    </>
+                    <ChevronUp className="h-3 w-3 shrink-0 text-[#C8A45D]/90" />
                   )}
                 </button>
 
-                <div
-                  className="flex h-7 items-center rounded-md border border-slate-800 bg-[#06090F] p-0.5 font-mono-tabular text-[10px] whitespace-nowrap"
-                  role="group"
-                  aria-label="Playback speed selector"
-                >
-                  {([1, 7, 30] as PlaybackSpeedDaysPerSec[]).map((spd) => (
-                    <button
-                      key={spd}
-                      id={`speed-${spd}d`}
-                      type="button"
-                      onClick={() => onChangeSpeed(spd)}
-                      title={`${playbackReverse ? '-' : '+'}${spd} days/sec`}
-                      className={`rounded px-1.5 xl:px-2 py-0.5 transition cursor-pointer ${
-                        playbackSpeed === spd
-                          ? 'bg-[#C8A45D]/30 text-[#F3DC9F] font-bold shadow-[inset_0_0_0_1px_rgba(227,197,130,0.35)]'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {spd}d/s
-                    </button>
-                  ))}
-                </div>
-
-                <div className="hidden md:block h-4 w-[1px] bg-slate-800 mx-0.5 shrink-0" />
-
-                <div className="flex items-center gap-1 shrink-0 flex-nowrap">
-                  <button
-                    type="button"
-                    onClick={() => stepByMs(-7 * MS_PER_DAY)}
-                    title="Step Back 7 Days"
-                    className={`${
-                      isSidebarCollapsed
-                        ? 'hidden md:flex'
-                        : 'hidden min-[1540px]:flex'
-                    } h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer`}
-                  >
-                    -7D
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepByMs(-MS_PER_DAY)}
-                    title="Step Back 1 Day"
-                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 xl:px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
-                  >
-                    -1D
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepByMs(MS_PER_DAY)}
-                    title="Step Forward 1 Day"
-                    className="flex h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 xl:px-2 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer"
-                  >
-                    +1D
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => stepByMs(7 * MS_PER_DAY)}
-                    title="Step Forward 7 Days"
-                    className={`${
-                      isSidebarCollapsed
-                        ? 'hidden md:flex'
-                        : 'hidden min-[1540px]:flex'
-                    } h-7 items-center rounded-md border border-slate-800 bg-[#0D1320] px-1.5 font-mono-tabular text-[10px] text-slate-300 hover:border-[#C8A45D]/60 hover:text-[#F3DC9F] whitespace-nowrap transition cursor-pointer`}
-                  >
-                    +7D
-                  </button>
-                </div>
-
-                <button
-                  id="timeline-reset-now"
-                  type="button"
-                  onClick={() => onJumpToDate(new Date(referenceNow.getTime()))}
-                  title="Reset to Live Current UTC Epoch"
-                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-bold whitespace-nowrap transition cursor-pointer ${
-                    Math.abs(deltaDaysFromNow) < 0.05
-                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                      : 'border-[#C8A45D]/50 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F]'
-                  }`}
-                >
-                  <RotateCcw className="h-3 w-3 shrink-0" />
-                  <span
-                    className={
-                      isSidebarCollapsed ? 'inline' : 'hidden min-[1420px]:inline'
-                    }
-                  >
-                    NOW
-                  </span>
-                </button>
-
-                {/* On-Demand ±5Y Timeline Slider Toggle Icon Button */}
+                {/* 2. Slider Popup Icon Button (opens ±5Y Timeline Scrubber) */}
                 <button
                   id="toggle-timeline-scrubber-btn"
                   type="button"
@@ -4859,6 +4924,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     setScrubberOpen((open) => {
                       const next = !open;
                       if (next) {
+                        setPlayMenuOpen(false);
                         setTemporalExpanded(false);
                         setHierarchyExpanded(false);
                         setOpticsMenuOpen(false);
@@ -4935,6 +5001,26 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                     />
                   </svg>
                 </button>
+
+                {/* 3. Now Button (resets playback & jumps back to Live Current UTC Epoch) */}
+                <button
+                  id="timeline-reset-now"
+                  type="button"
+                  onClick={() => {
+                    if (isPlaying) onTogglePlay();
+                    if (playbackReverse) onToggleReverse();
+                    onJumpToDate(new Date(referenceNow.getTime()));
+                  }}
+                  title="Reset Playback & Jump to Live Current UTC Epoch"
+                  className={`flex h-7 items-center gap-1 rounded-md border px-2 font-mono-tabular text-[10px] font-bold whitespace-nowrap transition cursor-pointer ${
+                    Math.abs(deltaDaysFromNow) < 0.05 && !isPlaying
+                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                      : 'border-[#C8A45D]/50 bg-[#121826] text-[#F3DC9F] hover:border-[#F3DC9F]'
+                  }`}
+                >
+                  <RotateCcw className="h-3 w-3 shrink-0" />
+                  <span>NOW</span>
+                </button>
               </div>
             </div>
 
@@ -4956,6 +5042,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       setOpticsMenuOpen(false);
                       setTemporalExpanded(false);
                       setScrubberOpen(false);
+                      setPlayMenuOpen(false);
                     }
                     return next;
                   });
@@ -5014,6 +5101,7 @@ export const CelestialArena3D: React.FC<CelestialArena3DProps> = ({
                       setHierarchyExpanded(false);
                       setTemporalExpanded(false);
                       setScrubberOpen(false);
+                      setPlayMenuOpen(false);
                     }
                     return next;
                   });
